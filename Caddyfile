@@ -1,0 +1,53 @@
+# Global options block -- MUST be the first block in the file (before any
+# site block). "protocols h1 h2" here disables HTTP/3 across every server
+# Caddy runs. This has to live here, NOT as a directive inside the site
+# block below -- "protocols" isn't a recognized site-block directive in
+# Caddy's Caddyfile adapter (confirmed by the actual startup error:
+# "unrecognized directive: protocols" -- an earlier attempt at this fix put
+# it in the wrong place). The global `servers` block is what actually maps
+# to Caddy's HTTP server config where this setting lives.
+{
+	# Tells Caddy what identifier to assume when a client sends NO SNI at
+	# all (which is correct, spec-compliant behavior for any client
+	# connecting via a bare IP address rather than a hostname). Without
+	# this, Caddy falls back to matching against its own perceived LOCAL
+	# address -- but running behind Docker's port mapping, that's always
+	# some internal container network address (e.g. 172.24.0.3), never
+	# the real LAN IP clients actually connect through. No amount of
+	# listing the real IP in a site block address fixes that mismatch on
+	# its own -- Caddy needs to be told explicitly what to substitute in
+	# place of the internal address it would otherwise fall back to.
+	# Confirmed working via debug log: identifier correctly resolves to
+	# 192.168.1.100 and the matching certificate is found.
+	default_sni 192.168.1.100
+	servers {
+		protocols h1 h2
+	}
+}
+
+
+
+# OPTION B: self-signed internal certificate.
+# No domain needed, but you must install Caddy's root CA on your phone once
+# (Settings > Security > Encryption & credentials > Install a certificate).
+# Without that, Android shows a warning and still blocks the mic.
+#
+# IMPORTANT: tls internal needs an explicit hostname/IP to generate a
+# certificate for -- a bare ":443" with no name gives it nothing to issue a
+# cert for at startup (cert cache stays empty, every connection fails the
+# same way regardless of what you connect through). List every address
+# you'll actually connect via, comma-separated. Replace 192.168.1.100 if
+# your NAS's LAN IP is different or ever changes -- consider setting a
+# DHCP reservation for it in your router so this stays correct long-term.
+localhost, 192.168.1.100:443 {
+
+	tls internal
+
+	# WebSocket upgrades pass through reverse_proxy automatically.
+	reverse_proxy kd-translate:8000
+}
+
+# Redirect plain HTTP to HTTPS
+:80 {
+	redir https://{host}{uri} permanent
+}

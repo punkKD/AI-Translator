@@ -1,0 +1,12 @@
+node_modules/
+frontend/dist/
+frontend/dev-dist/
+__pycache__/
+*.pyc
+.venv/
+.env
+models/
+# Real user data: translation history, realtime session audio/metadata --
+# never belongs in git.
+data/
+*.save

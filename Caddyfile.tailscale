@@ -1,0 +1,53 @@
+# Caddyfile for the Tailscale deployment (docker-compose.merged.yml).
+#
+# Confirmed hostname: kd-translate.your-tailnet.ts.net
+#
+# Port 7443, not the default 443 -- this Caddy instance shares tailscale's
+# network namespace, which runs on network_mode: host (see that service's
+# comment in docker-compose.merged.yml for why). That means this Caddy's
+# ports are the NAS's actual host ports, directly -- not isolated Docker
+# ports. Confirmed via the NAS's complete port listing (`sudo ss -tulnp`,
+# not just a single-port check) that UGOS Pro's own nginx occupies a wider
+# range than expected: 443, 5443, 9443, AND 9999. 8443 is separately taken
+# by the LAN deployment's own Caddy. 7443 was confirmed free against that
+# full listing.
+#
+# Practical effect: Tailscale access is https://kd-translate.your-tailnet.ts.net:7443
+# -- the port has to be included in the URL, same as the LAN deployment's
+# :8443. Not as clean as a bare hostname with no port, but avoids fighting
+# the NAS's own OS-level services for 443.
+#
+# The certificate paths point into the shared tailscale-state volume --
+# run `tailscale cert` (see README) BEFORE ever starting caddy with this
+# config -- it's pointed at files that don't exist until that runs once,
+# and Caddy will crash-loop trying to load a certificate file that isn't
+# there yet, the same way it did with earlier Caddyfile issues.
+#
+# reverse_proxy target is "localhost:8000", NOT "kd-translate:8000" --
+# this Caddy instance shares the tailscale service's network namespace,
+# which runs on network_mode: host (required to work around a bridge-
+# network connectivity issue on this NAS). A host-networked container
+# can't resolve Compose's internal service-name DNS at all, so it reaches
+# kd-translate via the port that service publishes to 127.0.0.1 instead.
+
+# Global options block -- MUST be the first block in the file. `auto_https
+# off` here, not inside the site block below, is what's actually needed to
+# fully suppress Caddy's automatic HTTP->HTTPS redirect listener on port
+# 80. Putting it inside the site block (an earlier attempt) did NOT
+# suppress it -- the log still showed "enabling automatic HTTP->HTTPS
+# redirects" and the same port-80 bind failure even with that placement.
+# Same category of mistake as the "protocols" directive earlier in this
+# project: some Caddy behaviors are controlled at the global/whole-instance
+# level, not per-site, regardless of how the Caddyfile syntax might suggest
+# otherwise. Port 80 is occupied by the same NAS-native nginx as the ports
+# above, and this redirect isn't needed anyway for a Tailscale-specific
+# hostname nobody types plain http:// for by habit.
+{
+	auto_https off
+}
+
+kd-translate.your-tailnet.ts.net:7443 {
+	tls /var/lib/tailscale/certs/kd-translate.your-tailnet.ts.net.crt /var/lib/tailscale/certs/kd-translate.your-tailnet.ts.net.key
+
+	reverse_proxy localhost:8000
+}
