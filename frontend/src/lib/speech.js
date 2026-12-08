@@ -8,11 +8,12 @@ export function canSpeak() {
   return typeof window !== 'undefined' && 'speechSynthesis' in window
 }
 
-export function speak(text, lang) {
+export function speak(text, lang, { rate = 1 } = {}) {
   if (!canSpeak() || !text) return
   window.speechSynthesis.cancel() // never queue behind an older phrase
   const utterance = new SpeechSynthesisUtterance(text)
   utterance.lang = BCP47[lang] || lang
+  utterance.rate = rate
   const voice = window.speechSynthesis
     .getVoices()
     .find((v) => v.lang?.toLowerCase().startsWith((lang || '').toLowerCase()))

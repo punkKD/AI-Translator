@@ -18,6 +18,8 @@ const props = defineProps({
   lookupLang: { type: String, default: '' },
   terms: { type: Array, default: () => [] }, // [{term, translation, scope}]
   context: { type: String, default: 'General' },
+  // Explain tapped words in this language (default: your home language).
+  explainLang: { type: String, default: '' },
   inline: { type: Boolean, default: false },
 })
 
@@ -75,6 +77,7 @@ function tap(seg, index, event) {
     sentence: props.text,
     sourceLang: props.lookupLang && props.lookupLang !== props.lang ? props.lookupLang : '',
     context: props.context,
+    ...(props.explainLang ? { explainLang: props.explainLang } : {}),
     entry: seg.entry,
   })
 }

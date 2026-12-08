@@ -1,15 +1,36 @@
 <script setup>
-import { computed, onMounted, toRef } from 'vue'
+import { computed, onMounted, ref, toRef, watch } from 'vue'
 import { TARGET_LANGUAGES, labelFor } from '../constants/languages'
 import { useConversation } from '../composables/useConversation'
 import { speak } from '../lib/speech'
+import TappableText from '../components/TappableText.vue'
 
 const props = defineProps({
   t: { type: Object, required: true },
 })
 const emit = defineEmits(['back'])
 
-const convo = useConversation({ context: toRef(() => props.t.context.value) })
+// Listening help, on YOUR half: what they said in their own words
+// (tappable, replayable, slowed down), with the translation underneath --
+// or hidden until you tap it, to test your ear first.
+//   translation: translation only (as before)
+//   both:        their words + the translation
+//   ear:         their words; translation on tap
+const SHOW_OPTIONS = [
+  { value: 'both', label: 'Their words + translation' },
+  { value: 'ear', label: 'Their words, translation on tap' },
+  { value: 'translation', label: 'Translation only' },
+]
+const show = ref(localStorage.getItem('kd-talk-show') || 'both')
+watch(show, (v) => localStorage.setItem('kd-talk-show', v))
+const helping = computed(() => show.value !== 'translation')
+
+const convo = useConversation({
+  context: toRef(() => props.t.context.value),
+  // Your words are always read out to them. Theirs are read to you only
+  // in "Translation only" -- otherwise you're reading/listening yourself.
+  readAloud: (side) => side === 'me' || show.value === 'translation',
+})
 
 onMounted(() => {
   // Start from the languages picked elsewhere in the app.
@@ -21,6 +42,13 @@ onMounted(() => {
   if (convo.langs.value.me === convo.langs.value.them) convo.langs.value.them = convo.langs.value.me === 'en' ? 'ko' : 'en'
 })
 
+const revealed = ref(new Set())
+function reveal(id) {
+  revealed.value = new Set(revealed.value).add(id)
+}
+const translationShown = (id) => show.value === 'both' || revealed.value.has(id)
+const isPlaying = (id, slow) => convo.playing.value?.id === id && convo.playing.value?.slow === slow
+
 // Each half shows every turn in ITS person's language: what they said, or
 // the translation of what the other person said. Newest first, since the
 // newest line sits next to the mic button.
@@ -28,6 +56,7 @@ function linesFor(side) {
   return computed(() =>
     [...convo.turns.value].reverse().map((turn) => ({
       id: turn.id,
+      turn,
       mine: turn.side === side,
       text: turn.side === side ? turn.original : turn.translated,
       pending: turn.side !== side && turn.pending,
@@ -98,20 +127,50 @@ function micLabel(side) {
         <select v-model="convo.langs.value.me" class="lang" aria-label="Your language">
           <option v-for="l in TARGET_LANGUAGES" :key="l.code" :value="l.code">{{ l.label }}</option>
         </select>
+        <select v-model="show" class="lang show" aria-label="What you see when they speak">
+          <option v-for="o in SHOW_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+        </select>
       </div>
       <div class="lines">
         <p v-if="convo.activeSide.value === 'me' && convo.interim.value" class="line mine interim">{{ convo.interim.value }}</p>
-        <p
-          v-for="line in meLines"
-          :key="line.id"
-          class="line"
-          :class="{ mine: line.mine }"
-          @click="!line.mine && line.text && speak(line.text, convo.langs.value.me)"
-        >
-          <span v-if="line.pending" class="dots">…</span>
-          <span v-else-if="line.error" class="err">{{ line.error }}</span>
-          <template v-else>{{ line.text }}</template>
+        <!-- Their words as they speak, live -->
+        <p v-if="helping && convo.activeSide.value === 'them' && convo.interim.value" class="line heard interim">
+          {{ convo.interim.value }}
         </p>
+        <template v-for="line in meLines" :key="line.id">
+          <div v-if="helping && !line.mine" class="line heard">
+            <p class="said" :lang="line.turn.lang">
+              <TappableText
+                :text="line.turn.original"
+                :lang="line.turn.lang"
+                :explain-lang="convo.langs.value.me"
+                inline
+              />
+            </p>
+            <p v-if="line.pending" class="under"><span class="dots">…</span></p>
+            <p v-else-if="line.error" class="under err">{{ line.error }}</p>
+            <p v-else-if="translationShown(line.id)" class="under" @click="speak(line.text, convo.langs.value.me)">{{ line.text }}</p>
+            <button v-else class="under reveal" @click="reveal(line.id)">Tap to see the translation</button>
+            <div class="replay">
+              <button class="chip" :class="{ on: isPlaying(line.id, false) }" @click="convo.replay(line.turn)">
+                {{ isPlaying(line.id, false) ? '■ Stop' : '▶ Again' }}
+              </button>
+              <button class="chip" :class="{ on: isPlaying(line.id, true) }" @click="convo.replay(line.turn, { slow: true })">
+                {{ isPlaying(line.id, true) ? '■ Stop' : '🐢 Slower' }}
+              </button>
+            </div>
+          </div>
+          <p
+            v-else
+            class="line"
+            :class="{ mine: line.mine }"
+            @click="!line.mine && line.text && speak(line.text, convo.langs.value.me)"
+          >
+            <span v-if="line.pending" class="dots">…</span>
+            <span v-else-if="line.error" class="err">{{ line.error }}</span>
+            <template v-else>{{ line.text }}</template>
+          </p>
+        </template>
       </div>
       <p v-if="convo.errorMessage.value" class="err" role="alert">{{ convo.errorMessage.value }}</p>
       <button class="mic" :class="{ on: convo.activeSide.value === 'me' }" @click="convo.toggle('me')">
@@ -157,6 +216,15 @@ function micLabel(side) {
 
 .half-bar {
   display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lang.show {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
 }
 
 .lang {
@@ -195,6 +263,59 @@ function micLabel(side) {
   color: var(--text-muted);
   background: var(--pill);
   cursor: default;
+}
+
+.line.heard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: default;
+  border-left: 3px solid var(--accent);
+}
+
+.said {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.45;
+}
+
+.under {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.under.reveal {
+  align-self: flex-start;
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-family: inherit;
+}
+
+.replay {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.chip {
+  background: var(--pill);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip.on {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .line.interim {
