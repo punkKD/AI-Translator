@@ -81,14 +81,12 @@ class GlossaryEntryIn(BaseModel):
         return clean
 
     def forced_translation(self):
-        """Stored the same way the CLI and the mined entries are: a dict per
-        language with "default" falling back to English, so other target
-        languages keep the name verbatim rather than losing the rule."""
+        """English only -> a plain string (the format every English-only
+        entry uses); otherwise one entry per language. Languages without
+        wording get the English as a reference, not forced (glossary._collect)."""
         forced = dict(self.translations)
-        if "default" not in forced and "en" in forced:
-            forced["default"] = forced["en"]
-        if set(forced) == {"en", "default"} and forced["en"] == forced["default"]:
-            return forced["en"]  # plain string: applies to every language
+        if set(forced) == {"en"}:
+            return forced["en"]
         return forced
 
     def clean_context(self) -> Optional[str]:

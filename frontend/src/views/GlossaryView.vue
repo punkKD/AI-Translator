@@ -249,7 +249,7 @@ onMounted(async () => {
           <span>Chinese <em>(optional)</em></span>
           <input v-model="form.zh" placeholder="e.g. 野兽" />
         </label>
-        <p class="hint small">Other languages keep the English text as is.</p>
+        <p class="hint small">Other languages: the AI picks the wording, guided by the English.</p>
 
         <div class="field-row">
           <label class="field">

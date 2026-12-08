@@ -3,7 +3,7 @@ import re
 
 from functions.cohereCall import *
 from functions.languages import name_for, code_for, normalise_code
-from functions.glossary import find_matches, build_glossary_instruction, exact_match as glossary_exact_match
+from functions.glossary import find_matches, find_hints, build_glossary_instruction, exact_match as glossary_exact_match
 from functions import deeplClient
 from concurrent.futures import ThreadPoolExecutor
 metadata_prompt= """
@@ -60,7 +60,8 @@ def translate_adaptive(text: str, source_lang: str, target_lang: str, context: s
     # Glossary check runs on the RAW codes/context (e.g. "ko", "wmd") --
     # before name_for() converts them for the prompt's own readability.
     glossary_matches = find_matches(text, source_lang, target_lang, context)
-    glossary_block = build_glossary_instruction(glossary_matches)
+    glossary_block = build_glossary_instruction(
+        glossary_matches, find_hints(text, source_lang, target_lang, context), name_for(target_lang))
     examples_block = build_examples_block(examples or [], name_for(source_lang), name_for(target_lang))
 
     # Prompts read better with full names ("Korean") than codes ("ko").
@@ -261,7 +262,9 @@ def translate_speech(
 def _translate_speech_cohere(text: str, source_lang: str, target_lang: str, context: str = "General",
                              formality: str | None = None) -> str:
     context_line = "" if context == "General" else f"SETTING: {context}\n"
-    glossary_block = build_glossary_instruction(find_matches(text, source_lang, target_lang, context))
+    glossary_block = build_glossary_instruction(
+        find_matches(text, source_lang, target_lang, context),
+        find_hints(text, source_lang, target_lang, context), name_for(target_lang))
 
     prompt = speech_prompt.format(
         source_lang=name_for(source_lang),
@@ -486,7 +489,9 @@ def _translate_segment_chunk(
     context: str,
 ) -> list[tuple[str, str]]:
     joined = "\n".join(texts)
-    glossary_block = build_glossary_instruction(find_matches(joined, source_lang, target_lang, context))
+    glossary_block = build_glossary_instruction(
+        find_matches(joined, source_lang, target_lang, context),
+        find_hints(joined, source_lang, target_lang, context), name_for(target_lang))
     prompt = batch_segments_prompt.format(
         source_lang=name_for(source_lang),
         target_lang=name_for(target_lang),

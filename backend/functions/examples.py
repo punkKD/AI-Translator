@@ -34,6 +34,9 @@ from functions.translationMemory import get_memory
 EXAMPLE_CONTEXTS = {
     c.strip().lower() for c in os.getenv("EXAMPLE_CONTEXTS", "wmd").split(",") if c.strip()
 }
+# The language the opted-in material was written in. Pairs between two
+# other languages are linked through it (see _anchored_index).
+ORIGINAL_LANG = os.getenv("EXAMPLE_ORIGINAL_LANG", "ko")
 MAX_EXAMPLES = 3
 MIN_SCORE = 0.35
 MAX_EXAMPLE_CHARS = 1500  # per side; longer units are only indexed in pieces
@@ -55,25 +58,32 @@ class _BucketIndex:
     def __init__(self, generation: int) -> None:
         self.generation = generation
         self.indexed_records = 0
-        self.units: list[tuple[str, str, bool, set[str]]] = []  # (source, target, verified, bigrams)
+        # (source, target, verified, bigrams, korean original or None)
+        self.units: list[tuple[str, str, bool, set[str], Optional[str]]] = []
         self.postings: dict[str, list[int]] = defaultdict(list)
         self.df: Counter = Counter()
         self.seen_sources: set[str] = set()
+        self.signature: tuple = ()
 
     def add_record(self, record: dict) -> None:
-        source = (record.get("source_text") or "").strip()
-        target = (record.get("translated_text") or "").strip()
+        self.add_pair(record.get("source_text") or "", record.get("translated_text") or "",
+                      bool(record.get("verified")))
+
+    def add_pair(self, source: str, target: str, verified: bool, korean: Optional[str] = None) -> None:
+        source, target = source.strip(), target.strip()
         if not source or not target:
             return
-        verified = bool(record.get("verified"))
-        pairs = [(source, target)]
-        # Finer pieces, only where both sides split into the same count --
+        texts = [source, target] + ([korean.strip()] if korean else [])
+        groups = [texts]
+        # Finer pieces, only where every side splits into the same count --
         # otherwise there's no telling which piece translates which.
         for splitter in (_split_lines, split_sentences):
-            src_parts, tgt_parts = splitter(source), splitter(target)
-            if len(src_parts) > 1 and len(src_parts) == len(tgt_parts):
-                pairs += list(zip(src_parts, tgt_parts))
-        for s, t in pairs:
+            parts = [splitter(t) for t in texts]
+            if len(parts[0]) > 1 and all(len(p) == len(parts[0]) for p in parts):
+                groups += [list(g) for g in zip(*parts)]
+        for group in groups:
+            s, t = group[0], group[1]
+            k = group[2] if korean else None
             if len(s) > MAX_EXAMPLE_CHARS or len(t) > MAX_EXAMPLE_CHARS * 2:
                 continue
             key = " ".join(s.lower().split())
@@ -84,12 +94,12 @@ class _BucketIndex:
             if not grams:
                 continue
             idx = len(self.units)
-            self.units.append((s, t, verified, grams))
+            self.units.append((s, t, verified, grams, k))
             for g in grams:
                 self.postings[g].append(idx)
                 self.df[g] += 1
 
-    def search(self, text: str, limit: int) -> list[tuple[float, str, str]]:
+    def search(self, text: str, limit: int) -> list[tuple[float, str, str, Optional[str]]]:
         n = len(self.units)
         if not n:
             return []
@@ -115,7 +125,7 @@ class _BucketIndex:
         top = sorted(shared.items(), key=lambda kv: kv[1], reverse=True)[:200]
         scored = []
         for idx, overlap in top:
-            source, target, verified, grams = self.units[idx]
+            source, target, verified, grams, korean = self.units[idx]
             unit_norm = math.sqrt(sum(idf(g) ** 2 for g in grams))
             # Cosine favours units of similar size; coverage (how much of
             # the query this unit contains) keeps a short query that sits
@@ -125,7 +135,7 @@ class _BucketIndex:
             score = 0.5 * cosine + 0.5 * coverage
             if verified:
                 score *= 1.15
-            scored.append((score, source, target))
+            scored.append((score, source, target, korean))
         scored.sort(key=lambda x: x[0], reverse=True)
         return [s for s in scored if s[0] >= MIN_SCORE][:limit]
 
@@ -146,28 +156,77 @@ def find_examples(text: str, source_lang: str, target_lang: str, context: str,
     if not applies_to(context) or not text.strip():
         return []
     memory = get_memory()
+    with _lock:
+        if ORIGINAL_LANG in (source_lang, target_lang):
+            index = _direct_index(memory, source_lang, target_lang, context)
+        else:
+            index = _anchored_index(memory, source_lang, target_lang, context)
+        hits = index.search(text, limit)
+    return [{"source": s, "target": t, "korean": k, "score": round(score, 2)} for score, s, t, k in hits]
+
+
+def _direct_index(memory, source_lang: str, target_lang: str, context: str) -> _BucketIndex:
     records = memory.records_for(source_lang, target_lang, context)
     key = (source_lang, target_lang, context)
-    with _lock:
-        index = _indexes.get(key)
-        if index is None or index.generation != memory.generation:
-            index = _indexes[key] = _BucketIndex(memory.generation)
-        # The bucket only grows between invalidations: index the new tail.
-        for _, record in records[index.indexed_records:]:
-            index.add_record(record)
-        index.indexed_records = len(records)
-        hits = index.search(text, limit)
-    return [{"source": s, "target": t, "score": round(score, 2)} for score, s, t in hits]
+    index = _indexes.get(key)
+    if index is None or index.generation != memory.generation:
+        index = _indexes[key] = _BucketIndex(memory.generation)
+    # The bucket only grows between invalidations: index the new tail.
+    for _, record in records[index.indexed_records:]:
+        index.add_record(record)
+    index.indexed_records = len(records)
+    return index
+
+
+def _anchored_index(memory, source_lang: str, target_lang: str, context: str) -> _BucketIndex:
+    """Neither side is Korean (e.g. English -> Chinese). The material was
+    written in Korean and translated into each language separately, so
+    direct English-Chinese pairs are few -- but an English and a Chinese
+    translation of the SAME Korean paragraph form a pair too, with the
+    Korean original alongside as the authoritative meaning."""
+    direct = memory.records_for(source_lang, target_lang, context)
+    to_korean = memory.records_for(source_lang, ORIGINAL_LANG, context)
+    from_korean = memory.records_for(ORIGINAL_LANG, target_lang, context)
+    signature = (memory.generation, len(direct), len(to_korean), len(from_korean))
+    key = (source_lang, target_lang, context, "anchored")
+    index = _indexes.get(key)
+    if index is not None and index.signature == signature:
+        return index
+
+    index = _indexes[key] = _BucketIndex(memory.generation)
+    index.signature = signature
+    for _, record in direct:
+        index.add_record(record)
+    by_korean: dict[str, tuple[str, bool]] = {}
+    for _, record in from_korean:
+        korean_key = " ".join((record.get("source_text") or "").split())
+        if korean_key:
+            by_korean[korean_key] = (record.get("translated_text") or "", bool(record.get("verified")))
+    for _, record in to_korean:
+        korean = record.get("translated_text") or ""
+        match = by_korean.get(" ".join(korean.split()))
+        if match:
+            target, verified = match
+            index.add_pair(record.get("source_text") or "", target,
+                           verified and bool(record.get("verified")), korean=korean)
+    return index
 
 
 def build_examples_block(examples: list[dict], source_name: str, target_name: str) -> str:
     if not examples:
         return ""
+    has_korean = any(ex.get("korean") for ex in examples)
     lines = [
         "PAST TRANSLATIONS FROM THIS SETTING (similar texts translated before -- reuse their "
         "terminology, names and style, but translate the NEW text faithfully: where its meaning "
-        "differs from an example, follow the new text, not the example):",
+        "differs from an example, follow the new text, not the example):"
+        + (" This material was originally written in Korean; where an example shows the Korean "
+           "original, that Korean is the authoritative meaning and nuance." if has_korean else ""),
     ]
     for i, ex in enumerate(examples, start=1):
-        lines.append(f"Example {i}\n{source_name}: {ex['source']}\n{target_name}: {ex['target']}")
+        block = f"Example {i}\n"
+        if ex.get("korean"):
+            block += f"Korean original: {ex['korean']}\n"
+        block += f"{source_name}: {ex['source']}\n{target_name}: {ex['target']}"
+        lines.append(block)
     return "\n\n".join(lines) + "\n\n"

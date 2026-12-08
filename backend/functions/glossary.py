@@ -204,59 +204,108 @@ def list_terms(
     return entries
 
 
-def _resolve_forced_translation(forced: ForcedTranslation, target_lang: str) -> Optional[str]:
-    """A plain string always resolves to itself, unchanged, regardless of
-    target language (Case A: a name/title that should stay fixed everywhere).
+_CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9&.\-]{1,9}$")
 
-    A dict resolves to the entry for this specific target language, falling
-    back to "default" if present. Returns None if neither exists -- the
-    caller should treat that as "this rule doesn't apply here" rather than
-    forcing something wrong or empty (Case B: correct per-language text).
+
+def _is_code(text: str) -> bool:
+    """Acronyms and codes ("CGM", "NUS") read the same in every language."""
+    return bool(_CODE_RE.match(text or ""))
+
+
+def _surfaces(entry: dict) -> tuple[dict[str, str], Optional[str], bool]:
+    """Every language this entry has wording for, plus its fallback text.
+
+    The term itself is the wording in its source language. A plain-string
+    forced translation is English (that's how every such entry was
+    written), except a code like "CGM", which applies to every language.
+    A dict's "default" is only a fallback reference. Third value: whether
+    the fallback is forced for every target language (codes, and plain
+    strings on entries written FROM English, which can't be English too).
     """
+    forced = entry["forced_translation"]
+    explicit: dict[str, str] = {}
+    fallback: Optional[str] = None
+    applies_everywhere = False
     if isinstance(forced, str):
-        return forced
-    return forced.get(target_lang, forced.get("default"))
+        fallback = forced
+        if entry["source_lang"] == "en":
+            applies_everywhere = True
+        else:
+            explicit["en"] = forced
+    else:
+        for lang, text in forced.items():
+            if lang == "default":
+                fallback = text
+            elif text:
+                explicit[lang] = text
+    explicit[entry["source_lang"]] = entry["term"]
+    return explicit, fallback, applies_everywhere or _is_code(fallback)
 
 
-def find_matches(source_text: str, source_lang: str, target_lang: str, context: str) -> list[dict]:
-    """Which glossary entries apply to this specific request.
+def _collect(source_text: str, source_lang: str, target_lang: str, context: str) -> tuple[list[dict], list[dict]]:
+    """(forced, hints) for one request.
 
-    A term applies if: the source language matches, the target language
-    matches (or the entry is a wildcard, target_lang=None), the term is
-    actually present in the source text, the entry's forced_translation
-    resolves to something for this target language, AND either the entry
-    has no context restriction (applies everywhere) or the context matches
-    exactly.
+    forced: the entry was written for this direction (its source language
+    is the text's language) and has wording for the target language. These
+    are mandatory, and the only ones used for whole-input answers, DeepL
+    term protection and the "glossary applied" flags.
 
-    Each returned match has its "forced_translation" already resolved to a
-    plain string for THIS target language -- callers (and
-    build_glossary_instruction) never need to know dicts were involved.
+    hints: everything else the entry knows about, given to the AI as
+    established wording rather than forced --
+      * same direction, but no wording for this target language (Korean ->
+        Japanese): the English is shown as a reference;
+      * any other direction (English -> Korean, English <-> Chinese): the
+        wording in the two languages, as a strong suggestion. Not forced,
+        because a word like "elder" is common outside its church sense.
     """
     normalized_context = (context or "").strip().lower()
-    matches = []
+    candidates = []
 
     for entry in _load():
-        if entry["source_lang"] != source_lang:
-            continue
-        entry_target = entry.get("target_lang")
-        if entry_target is not None and entry_target != target_lang:
-            continue
-        if not _term_spans(entry["term"], source_text):
-            continue
-
         entry_context = entry.get("context")
         if entry_context is not None and entry_context.strip().lower() != normalized_context:
             continue
-
-        resolved = _resolve_forced_translation(entry["forced_translation"], target_lang)
-        if resolved is None:
-            # A per-language dict with nothing for this language and no
-            # "default" -- correctly sits out rather than forcing garbage.
+        explicit, fallback, fallback_forced = _surfaces(entry)
+        source_surface = explicit.get(source_lang)
+        if not source_surface or not _term_spans(source_surface, source_text):
             continue
 
-        matches.append({**entry, "forced_translation": resolved})
+        if entry["source_lang"] == source_lang:
+            entry_target = entry.get("target_lang")
+            if entry_target is not None and entry_target != target_lang:
+                continue
+            target_surface = explicit.get(target_lang) or (fallback if fallback_forced else None)
+            if target_surface:
+                candidates.append({**entry, "forced_translation": target_surface, "kind": "forced"})
+            else:
+                reference = explicit.get("en") or fallback
+                if reference:
+                    candidates.append({**entry, "forced_translation": None, "reference": reference,
+                                       "kind": "hint"})
+        else:
+            target_surface = explicit.get(target_lang)
+            if target_surface and target_surface != source_surface:
+                candidates.append({**entry, "term": source_surface, "original_term": entry["term"],
+                                   "forced_translation": target_surface, "kind": "hint"})
 
-    return _drop_shadowed(matches, source_text)
+    kept = _drop_shadowed(candidates, source_text)
+    forced = [m for m in kept if m["kind"] == "forced"]
+    hints = [m for m in kept if m["kind"] == "hint"]
+    return forced, hints
+
+
+def find_matches(source_text: str, source_lang: str, target_lang: str, context: str) -> list[dict]:
+    """Glossary rules that MUST apply to this request (see _collect), each
+    with "forced_translation" resolved to plain text for the target
+    language. Entries scoped to another setting never apply."""
+    return _collect(source_text, source_lang, target_lang, context)[0]
+
+
+def find_hints(source_text: str, source_lang: str, target_lang: str, context: str) -> list[dict]:
+    """Established wording the AI should follow but isn't forced to (see
+    _collect). "forced_translation" is the suggested wording, or None with
+    a "reference" (English) when the target language has none yet."""
+    return _collect(source_text, source_lang, target_lang, context)[1]
 
 
 _EDGE_PUNCTUATION = " \t\r\n.,!?;:'\"()[]{}。、！？「」『』…~-"
@@ -321,21 +370,34 @@ def _drop_shadowed(matches: list[dict], text: str) -> list[dict]:
     return kept
 
 
-def build_glossary_instruction(matches: list[dict]) -> str:
-    """Turn matched entries into a prompt instruction block. Empty string
-    if there are no matches, so callers can always safely concatenate this
-    in without conditional logic at the call site.
-    """
-    if not matches:
-        return ""
-
-    lines = [
-        f'- "{m["term"]}" MUST be translated as "{m["forced_translation"]}", exactly, every time it appears. '
-        "Build correct, natural grammar around this fixed translation rather than changing it to fit the sentence."
-        for m in matches
-    ]
-
-    return (
-        "MANDATORY TERMINOLOGY (these overrides are non-negotiable and take priority over "
-        "any other translation choice):\n" + "\n".join(lines) + "\n\n"
-    )
+def build_glossary_instruction(matches: list[dict], hints: Optional[list[dict]] = None,
+                               target_name: str = "the target language") -> str:
+    """Prompt block for the forced rules (mandatory) and the hints
+    (established wording). Empty string when there are neither, so callers
+    can always concatenate it."""
+    out = ""
+    if matches:
+        lines = [
+            f'- "{m["term"]}" MUST be translated as "{m["forced_translation"]}", exactly, every time it appears. '
+            "Build correct, natural grammar around this fixed translation rather than changing it to fit the sentence."
+            for m in matches
+        ]
+        out += (
+            "MANDATORY TERMINOLOGY (these overrides are non-negotiable and take priority over "
+            "any other translation choice):\n" + "\n".join(lines) + "\n\n"
+        )
+    if hints:
+        lines = []
+        for h in hints:
+            if h.get("forced_translation"):
+                lines.append(f'- "{h["term"]}" -> "{h["forced_translation"]}"')
+            else:
+                lines.append(
+                    f'- "{h["term"]}" has no fixed {target_name} wording yet. Its established English rendering '
+                    f'is "{h["reference"]}": translate it to carry that meaning, and keep it consistent.'
+                )
+        out += (
+            "ESTABLISHED TERMINOLOGY OF THIS SETTING (use this wording wherever the text uses the word "
+            "in this sense; only deviate when the text clearly means something else):\n" + "\n".join(lines) + "\n\n"
+        )
+    return out
