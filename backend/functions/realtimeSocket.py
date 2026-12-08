@@ -51,6 +51,7 @@ Server -> client:
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -81,6 +82,10 @@ class SessionConfig:
     target_lang: str = "en"
     context: str = "General"
     mode: str = "interpret"  # "interpret" | "dictation"
+    # Keep the audio? Off: nothing is written to disk -- an interpret
+    # session still keeps its transcript in History, dictation keeps none.
+    # Clients ask for it explicitly; the default stays on for older ones.
+    record: bool = True
     device_id: str | None = None
     counter: int = 0
 
@@ -121,17 +126,26 @@ async def realtime_ws(ws: WebSocket) -> None:
     session: Session | None = None
     dictation_audio_id: str | None = None
     recording_finalized = False  # guards against double-closing the WAV file
+    started = False
+    started_at = 0.0
 
     def ensure_recording_started() -> None:
-        nonlocal audio_writer, session, dictation_audio_id
-        if audio_writer is not None:
+        nonlocal audio_writer, session, dictation_audio_id, started, started_at
+        if started:
             return
+        started, started_at = True, time.monotonic()
         if config.mode == "interpret":
             session = Session(config.source_lang, config.target_lang, config.context, device_id=config.device_id)
-            audio_writer = SessionAudioWriter(session.id)
-        elif config.mode == "dictation":
+            if config.record:
+                audio_writer = SessionAudioWriter(session.id)
+        elif config.mode == "dictation" and config.record:
             dictation_audio_id = new_session_id()
             audio_writer = SessionAudioWriter(dictation_audio_id)
+
+    def elapsed() -> float:
+        if audio_writer is not None:
+            return audio_writer.current_offset_seconds()
+        return time.monotonic() - started_at if started else 0.0
 
     await ws.send_json({"type": "ready", "sample_rate": SAMPLE_RATE})
 
@@ -266,26 +280,30 @@ async def realtime_ws(ws: WebSocket) -> None:
         close the same WAV file twice.
         """
         nonlocal recording_finalized
-        if audio_writer is None or recording_finalized:
+        if not started or recording_finalized:
             return
         recording_finalized = True
 
-        path, duration = audio_writer.finalize()
+        if audio_writer is not None:
+            path, duration = audio_writer.finalize()
+        else:
+            path, duration = None, elapsed()  # not recording: transcript only
 
         if config.mode == "interpret":
             if session is None or not session.turns:
                 # Nothing was ever transcribed -- no point keeping an
                 # empty recording.
-                path.unlink(missing_ok=True)
+                if path:
+                    path.unlink(missing_ok=True)
                 return
-            record = session.finalize(duration, audio_filename=path.name)
+            record = session.finalize(duration, audio_filename=path.name if path else None)
             if record:
                 try:
                     await ws.send_json({"type": "session_saved", "id": record["id"]})
                 except Exception:
                     pass  # socket may already be closing
 
-        elif config.mode == "dictation":
+        elif config.mode == "dictation" and path is not None:
             if duration < MIN_KEEPABLE_AUDIO_S:
                 path.unlink(missing_ok=True)
                 return
@@ -317,6 +335,8 @@ async def realtime_ws(ws: WebSocket) -> None:
                     config.context = canonical_setting(payload.get("context", config.context)) or "General"
                     config.mode = payload.get("mode", config.mode)
                     config.device_id = payload.get("device_id", config.device_id)
+                    if not started and "record" in payload:  # fixed once the session starts
+                        config.record = bool(payload["record"])
                     ensure_recording_started()
 
                 elif kind == "stop":
@@ -342,7 +362,7 @@ async def realtime_ws(ws: WebSocket) -> None:
             if buffer.is_speaking and not was_speaking:
                 config.counter += 1
                 active_turn_id = config.counter
-                active_turn_offset = audio_writer.current_offset_seconds() if audio_writer else 0.0
+                active_turn_offset = elapsed()
                 await ws.send_json({"type": "speech_start", "id": active_turn_id})
 
             if buffer.should_interim_flush():
@@ -367,9 +387,9 @@ async def realtime_ws(ws: WebSocket) -> None:
         # Covers the disconnect-without-a-clean-"stop" case (e.g. the phone's
         # network drops mid-conversation). Guarded by recording_finalized, so
         # this is a no-op if "stop" already ran finalize_recording() above.
-        if audio_writer is not None and not recording_finalized:
-            has_content = (session is not None and session.turns) or config.mode == "dictation"
+        if started and not recording_finalized:
+            has_content = (session is not None and session.turns) or (config.mode == "dictation" and audio_writer is not None)
             if has_content:
                 await finalize_recording()
-            else:
+            elif audio_writer is not None:
                 audio_writer.discard()

@@ -118,6 +118,7 @@ onMounted(load)
       </p>
 
       <audio
+        v-if="session.audio_filename"
         class="player"
         controls
         :src="`/translate/history/realtime/${sessionId}/audio?device_id=${encodeURIComponent(deviceId)}`"
@@ -125,7 +126,7 @@ onMounted(load)
       ></audio>
 
       <div class="share-row">
-        <button class="share-btn" @click="shareAudio">
+        <button v-if="session.audio_filename" class="share-btn" @click="shareAudio">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 12v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M16 6l-4-4-4 4M12 2v14" />
           </svg>

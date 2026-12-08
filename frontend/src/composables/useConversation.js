@@ -3,6 +3,7 @@ import { createAudioSocket } from './audioSocket'
 import { useDeviceId } from './useDeviceId'
 import { quickTranslate } from '../lib/quickTranslate'
 import { speak, stopSpeaking } from '../lib/speech'
+import { useVoiceRecording } from './useVoiceRecording'
 
 /**
  * Two-person, face-to-face conversation on one phone.
@@ -24,6 +25,8 @@ import { speak, stopSpeaking } from '../lib/speech'
 // (with listening help on, you read their words yourself).
 export function useConversation({ context, readAloud = () => true }) {
   const deviceId = useDeviceId()
+  const { recordVoices } = useVoiceRecording()
+  let recording = false // whether the current turn's audio is being kept
   const langs = ref({ me: 'en', them: 'ko' })
   // { id, side, lang, original, translated, recordId, pending, error }
   const turns = ref([])
@@ -78,11 +81,13 @@ export function useConversation({ context, readAloud = () => true }) {
         isConnecting.value = false
       },
     })
+    recording = recordVoices.value
     const ok = await socket.start({
       source_lang: langs.value[side],
       target_lang: langs.value[other(side)],
       mode: 'dictation',
       device_id: deviceId,
+      record: recording, // off unless switched on (other people's voices)
     })
     if (!ok) {
       activeSide.value = null
@@ -107,7 +112,7 @@ export function useConversation({ context, readAloud = () => true }) {
     const side = activeSide.value
     if (!side) return
     activeSide.value = null
-    const audioPromise = waitForAudioId()
+    const audioPromise = recording ? waitForAudioId() : Promise.resolve(null)
     socket?.stop()
     socket = null
     const audioId = await audioPromise
@@ -119,7 +124,7 @@ export function useConversation({ context, readAloud = () => true }) {
   }
 
   async function translateTurn(side, text, audioId = null) {
-    const turn = { id: Date.now() + Math.random(), side, lang: langs.value[side], original: text, translated: '', recordId: null, pending: true, error: '' }
+    const turn = { id: Date.now() + Math.random(), side, lang: langs.value[side], original: text, translated: '', recordId: null, hasAudio: Boolean(audioId), pending: true, error: '' }
     turns.value = [...turns.value, turn]
     const target = langs.value[other(side)]
     try {
@@ -175,7 +180,7 @@ export function useConversation({ context, readAloud = () => true }) {
         if (current()) playing.value = null
       }, ms)
     }
-    if (!turn.recordId) return viaPhone()
+    if (!turn.recordId || !turn.hasAudio) return viaPhone() // no recording kept
     player = new Audio(`/translate/history/text/${turn.recordId}/audio?device_id=${encodeURIComponent(deviceId)}`)
     player.playbackRate = slow ? 0.7 : 1
     player.preservesPitch = true

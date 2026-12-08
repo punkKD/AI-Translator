@@ -4,11 +4,13 @@ import { TARGET_LANGUAGES, labelFor } from '../constants/languages'
 import { useConversation } from '../composables/useConversation'
 import { speak } from '../lib/speech'
 import TappableText from '../components/TappableText.vue'
+import { useVoiceRecording } from '../composables/useVoiceRecording'
 
 const props = defineProps({
   t: { type: Object, required: true },
 })
 const emit = defineEmits(['back'])
+const { recordVoices, toggleRecording } = useVoiceRecording()
 
 // Listening help, on YOUR half: what they said in their own words
 // (tappable, replayable, slowed down), with the translation underneath --
@@ -81,6 +83,7 @@ function micLabel(side) {
         <select v-model="convo.langs.value.them" class="lang" aria-label="Their language">
           <option v-for="l in TARGET_LANGUAGES" :key="l.code" :value="l.code">{{ l.label }}</option>
         </select>
+        <span v-if="recordVoices" class="rec-badge"><span class="rec-dot"></span>Recording</span>
       </div>
       <div class="lines">
         <p v-if="convo.activeSide.value === 'them' && convo.interim.value" class="line mine interim">{{ convo.interim.value }}</p>
@@ -119,6 +122,14 @@ function micLabel(side) {
       >
         {{ convo.speakAloud.value ? '🔊' : '🔇' }}
       </button>
+      <button
+        class="mid-btn rec"
+        :class="{ on: recordVoices }"
+        :aria-pressed="recordVoices"
+        :aria-label="recordVoices ? 'Stop saving voice recordings' : 'Save voice recordings'"
+        :title="recordVoices ? 'Saving voice recordings' : 'Voice recordings not saved'"
+        @click="toggleRecording"
+      ><span class="rec-dot"></span></button>
       <button class="mid-btn" :disabled="!convo.turns.value.length" @click="convo.clear" aria-label="Clear conversation">✕</button>
     </div>
 
@@ -130,6 +141,7 @@ function micLabel(side) {
         <select v-model="show" class="lang show" aria-label="What you see when they speak">
           <option v-for="o in SHOW_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
         </select>
+        <span v-if="recordVoices" class="rec-badge" title="Voice recordings are being saved"><span class="rec-dot"></span></span>
       </div>
       <div class="lines">
         <p v-if="convo.activeSide.value === 'me' && convo.interim.value" class="line mine interim">{{ convo.interim.value }}</p>
@@ -377,5 +389,35 @@ function micLabel(side) {
 
 .mid-btn:disabled {
   opacity: 0.4;
+}
+.rec-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+
+.mid-btn.rec.on {
+  border-color: var(--danger);
+}
+
+.mid-btn.rec.on .rec-dot,
+.rec-badge .rec-dot {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.rec-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 600;
+  flex-shrink: 0;
 }
 </style>

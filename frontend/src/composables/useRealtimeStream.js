@@ -98,10 +98,12 @@ export function useRealtimeStream() {
     socketHandle?.send({ type: 'config', ...currentConfig })
   }
 
-  async function start(sourceLang, targetLang, context = 'General') {
+  // record: keep the audio in History (off unless switched on -- it's
+  // other people's voices). The transcript is kept either way.
+  async function start(sourceLang, targetLang, context = 'General', { record = false } = {}) {
     errorMessage.value = ''
     isConnecting.value = true
-    currentConfig = { source_lang: sourceLang, target_lang: targetLang, context, mode: 'interpret', device_id: deviceId }
+    currentConfig = { source_lang: sourceLang, target_lang: targetLang, context, mode: 'interpret', device_id: deviceId, record }
 
     socketHandle = createAudioSocket({
       onMessage: handleMessage,

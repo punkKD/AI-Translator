@@ -3,6 +3,7 @@ import TappableText from '../components/TappableText.vue'
 import { ref, watch, onUnmounted, nextTick } from 'vue'
 import LanguageBar from '../components/LanguageBar.vue'
 import SettingSelect from '../components/SettingSelect.vue'
+import { useVoiceRecording } from '../composables/useVoiceRecording'
 import { useTravelMode } from '../composables/useTravelMode'
 import { useRealtimeStream } from '../composables/useRealtimeStream'
 import { labelFor } from '../constants/languages'
@@ -13,6 +14,7 @@ const props = defineProps({
 
 const emit = defineEmits(['back', 'open-history'])
 const { travel } = useTravelMode()
+const { recordVoices, toggleRecording } = useVoiceRecording()
 
 const rt = useRealtimeStream()
 const speakAloud = ref(false)
@@ -60,7 +62,7 @@ function toggle() {
   if (rt.isListening.value) {
     rt.stop()
   } else {
-    rt.start(props.t.sourceLang.value, props.t.targetLang.value, props.t.context.value)
+    rt.start(props.t.sourceLang.value, props.t.targetLang.value, props.t.context.value, { record: recordVoices.value })
   }
 }
 
@@ -111,6 +113,18 @@ onUnmounted(() => {
       />
 
       <SettingSelect v-if="!travel" v-model="t.context.value" />
+
+      <button
+        class="rec-toggle"
+        :class="{ on: recordVoices }"
+        :aria-pressed="recordVoices"
+        :disabled="rt.isListening.value"
+        @click="toggleRecording"
+      >
+        <span class="rec-dot" aria-hidden="true"></span>
+        {{ recordVoices ? 'Saving the audio' : 'Audio not saved' }}
+        <span class="rec-sub">{{ rt.isListening.value ? '· set before you start' : '· transcript is kept' }}</span>
+      </button>
     </div>
 
     <div class="stage" ref="scrollEl">
@@ -435,5 +449,46 @@ onUnmounted(() => {
   0% { box-shadow: 0 0 0 0 rgba(var(--live-glow), 0.45); }
   70% { box-shadow: 0 0 0 20px rgba(var(--live-glow), 0); }
   100% { box-shadow: 0 0 0 0 rgba(var(--live-glow), 0); }
+}
+.rec-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rec-toggle:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.rec-toggle.on {
+  color: var(--text);
+  border-color: var(--danger);
+}
+
+.rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+
+.rec-toggle.on .rec-dot {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.rec-sub {
+  font-weight: 400;
+  color: var(--text-placeholder);
 }
 </style>
