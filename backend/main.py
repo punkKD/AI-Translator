@@ -737,6 +737,7 @@ class TranslatedRegion(BaseModel):
     translator_notes: str = ""
     course: str = ""
     food_type: str = ""
+    source_lang: str = ""  # detected language of this region's text
 
 
 class TranslateRegionsResponse(BaseModel):
@@ -773,6 +774,7 @@ def translate_regions(req: TranslateRegionsRequest) -> TranslateRegionsResponse:
             by_lang.setdefault(lang, []).append(i)
 
         translations: dict[int, tuple[str, str]] = {}
+        lang_of = {i: lang for lang, indices in by_lang.items() for i in indices}
         for lang, indices in by_lang.items():
             group = [texts[i] for i in indices]
             if req.is_menu:
@@ -790,11 +792,12 @@ def translate_regions(req: TranslateRegionsRequest) -> TranslateRegionsResponse:
                 results.append(TranslatedRegion(
                     text=text, translated_text=translated, translator_notes="",
                     course=normalize_course("", dish_text=text), food_type=classify_food_type(text),
+                    source_lang=lang_of[i],
                 ))
             else:
                 results.append(TranslatedRegion(
                     text=text, translated_text=translated, translator_notes=notes,
-                    course="", food_type="",
+                    course="", food_type="", source_lang=lang_of[i],
                 ))
     except cohere.errors.TooManyRequestsError:
         raise HTTPException(

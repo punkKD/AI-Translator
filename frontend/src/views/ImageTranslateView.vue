@@ -1,10 +1,12 @@
 <script setup>
 import { useBackLayer } from '../composables/useBackNavigation'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useImageTranslate } from '../composables/useImageTranslate'
 import { TARGET_LANGUAGES } from '../constants/languages'
 import MenuResults from '../components/MenuResults.vue'
 import SettingSelect from '../components/SettingSelect.vue'
+import PhotoOverlay from '../components/PhotoOverlay.vue'
+import ResultTools from '../components/ResultTools.vue'
 
 const emit = defineEmits(['back', 'navigate'])
 
@@ -15,6 +17,26 @@ const libraryInput = ref(null)
 // region picker, then from the photo back to the capture screen.
 useBackLayer(() => img.previewUrl.value, () => img.reset())
 useBackLayer(() => img.regionResults.value.length > 0, () => img.reselectRegions())
+
+// Translations painted over the photo once selected regions come back.
+const overlayReady = computed(
+  () => !img.isLoading.value && img.regionResults.value.length > 0 && img.naturalImageSize.value.width > 0,
+)
+const showOriginal = ref(false)
+const fullScreen = ref(false)
+const pickedIndex = ref(-1)
+const picked = computed(() => img.regionResults.value.find((r) => r.regionIndex === pickedIndex.value) || null)
+useBackLayer(() => fullScreen.value, () => (fullScreen.value = false))
+
+watch(img.regionResults, () => {
+  pickedIndex.value = -1
+  showOriginal.value = false
+  fullScreen.value = false
+})
+
+function pick(index) {
+  pickedIndex.value = pickedIndex.value === index ? -1 : index
+}
 
 function pointsFor(region) {
   return region.vertices.map((v) => `${v.x},${v.y}`).join(' ')
@@ -165,7 +187,44 @@ const regionResultsBySection = computed(() => {
       </div>
 
       <template v-else>
-        <div class="preview-wrap">
+        <PhotoOverlay
+          v-if="overlayReady"
+          :src="img.previewUrl.value"
+          :size="img.naturalImageSize.value"
+          :regions="img.regions.value"
+          :results="img.regionResults.value"
+          :show-original="showOriginal"
+          :active="pickedIndex"
+          max-height="420px"
+          @pick="pick"
+        />
+        <div v-if="overlayReady" class="overlay-bar">
+          <div class="seg" role="group" aria-label="Show on photo">
+            <button :class="{ on: !showOriginal }" @click="showOriginal = false">Translated</button>
+            <button :class="{ on: showOriginal }" @click="showOriginal = true">Original</button>
+          </div>
+          <button class="bar-btn" @click="fullScreen = true" aria-label="Full screen">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+            </svg>
+          </button>
+          <button class="bar-btn" @click="img.reset()">New photo</button>
+        </div>
+        <p v-if="overlayReady && !picked" class="overlay-tip">Tap a label for the full text, Listen and Save.</p>
+        <div v-if="overlayReady && picked" class="picked-card">
+          <p class="general-text">{{ picked.translated_text }}</p>
+          <p class="general-original">{{ picked.text }}</p>
+          <p v-if="picked.translator_notes" class="region-notes">{{ picked.translator_notes }}</p>
+          <ResultTools
+            :source="picked.text"
+            :translated="picked.translated_text"
+            :source-lang="picked.source_lang || img.detectedLang.value || 'en'"
+            :target-lang="img.targetLang.value"
+            :context="img.context.value"
+          />
+        </div>
+
+        <div v-show="!overlayReady" class="preview-wrap">
           <img :src="img.previewUrl.value" alt="" class="preview" @load="onPreviewImgLoad" />
           <svg
             v-if="img.awaitingRegionChoice.value && img.naturalImageSize.value.width"
@@ -194,7 +253,10 @@ const regionResultsBySection = computed(() => {
             >
               Translate selected ({{ img.selectedRegionIndices.value.size }})
             </button>
-            <button class="whole-photo-btn" @click="img.useWholeImageInstead()">Translate whole photo instead</button>
+            <div class="picker-row">
+              <button class="whole-photo-btn" @click="img.selectAllRegions()">Select all</button>
+              <button class="whole-photo-btn" @click="img.useWholeImageInstead()">Whole photo as one</button>
+            </div>
           </div>
         </div>
 
@@ -213,6 +275,7 @@ const regionResultsBySection = computed(() => {
              notes shown -- notes are suppressed for a menu since dietary
              tags already carry the relevant context there. -->
         <template v-if="!img.isLoading.value && img.regionResults.value.length">
+          <h4 v-if="overlayReady" class="region-section-title list-title">As a list</h4>
           <template v-if="img.imageTypeHint.value === 'menu'">
             <div v-for="group in regionResultsBySection" :key="group.course" class="region-section">
               <h4 class="region-section-title">{{ group.course }}</h4>
@@ -231,6 +294,32 @@ const regionResultsBySection = computed(() => {
           </template>
           <button class="reselect-btn" @click="img.reselectRegions()">Select different sections</button>
         </template>
+
+        <Teleport to="body">
+          <Transition name="fade">
+            <div v-if="fullScreen && overlayReady" class="fullscreen" role="dialog" aria-label="Translated photo">
+              <div class="fs-stage">
+                <PhotoOverlay
+                  :src="img.previewUrl.value"
+                  :size="img.naturalImageSize.value"
+                  :regions="img.regions.value"
+                  :results="img.regionResults.value"
+                  :show-original="showOriginal"
+                  :active="pickedIndex"
+                  max-height="calc(100dvh - 96px)"
+                  @pick="pick"
+                />
+              </div>
+              <div class="fs-controls">
+                <div class="seg" role="group" aria-label="Show on photo">
+                  <button :class="{ on: !showOriginal }" @click="showOriginal = false">Translated</button>
+                  <button :class="{ on: showOriginal }" @click="showOriginal = true">Original</button>
+                </div>
+                <button class="bar-btn" @click="fullScreen = false" aria-label="Close">✕</button>
+              </div>
+            </div>
+          </Transition>
+        </Teleport>
 
         <template v-if="!img.isLoading.value && !img.errorMessage.value && img.category.value && !img.regionResults.value.length">
           <p class="category-badge">{{ categoryLabel }} · {{ Math.round(img.confidence.value * 100) }}% confident</p>
@@ -417,6 +506,115 @@ const regionResultsBySection = computed(() => {
   font-size: 13.5px;
   color: var(--text-muted);
   margin: 0;
+}
+
+.picker-row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.overlay-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.seg {
+  display: flex;
+  flex: 1;
+  background: var(--pill);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.seg button {
+  flex: 1;
+  background: none;
+  border: none;
+  border-radius: 999px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.seg button.on {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.bar-btn {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 38px;
+  padding: 0 12px;
+  background: var(--pill);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.overlay-tip {
+  margin: -4px 0 0;
+  font-size: 12.5px;
+  color: var(--text-placeholder);
+  text-align: center;
+}
+
+.picked-card {
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: var(--surface);
+}
+
+.list-title {
+  margin-top: 6px;
+}
+
+.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #0b0f0e;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) 10px calc(12px + env(safe-area-inset-bottom));
+}
+
+.fs-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fs-stage > * {
+  border-radius: 6px;
+}
+
+.fs-controls {
+  display: flex;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
 }
 
 .region-picker-actions {

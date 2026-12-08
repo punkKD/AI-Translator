@@ -250,10 +250,11 @@ export function useImageTranslate() {
    * Tries region detection first; only shows the picker when it actually
    * found more than one distinct block of text worth choosing between.
    */
-  async function detectAndScan(file) {
+  async function detectAndScan(original) {
     reset()
-    previewUrl.value = URL.createObjectURL(file)
     isLoading.value = true
+    const file = await normalizeImage(original)
+    previewUrl.value = URL.createObjectURL(file)
 
     const imageBase64 = await fileToBase64(file)
     pendingFile.value = file
@@ -287,6 +288,34 @@ export function useImageTranslate() {
   }
 
   /**
+   * Re-encodes the photo upright (EXIF rotation applied) and at most
+   * MAX_SIDE px on its long side. Text-detection boxes then use the same
+   * pixel grid the browser shows, so overlays land on the right spot even
+   * for a sideways phone photo -- and the upload is a fraction the size.
+   * Falls back to the original file if the browser can't decode it.
+   */
+  const MAX_SIDE = 2200
+  async function normalizeImage(file) {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+      const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(bitmap.width * scale)
+      canvas.height = Math.round(bitmap.height * scale)
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      bitmap.close?.()
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9))
+      return blob || file
+    } catch {
+      return file
+    }
+  }
+
+  function selectAllRegions() {
+    selectedRegionIndices.value = new Set(regions.value.map((_, i) => i))
+  }
+
+  /**
    * Toggles one region's selected state. Overlay stays visible so the
    * user can keep adjusting the selection before translating.
    */
@@ -310,9 +339,10 @@ export function useImageTranslate() {
     isLoading.value = true
     errorMessage.value = ''
 
-    const selectedTexts = [...selectedRegionIndices.value]
+    const selectedIndices = [...selectedRegionIndices.value]
       .sort((a, b) => a - b)
-      .map((i) => regions.value[i].text)
+      .filter((i) => regions.value[i].text.trim())
+    const selectedTexts = selectedIndices.map((i) => regions.value[i].text)
 
     try {
       const res = await fetch('/translate/regions', {
@@ -338,7 +368,8 @@ export function useImageTranslate() {
       const data = await res.json()
       category.value = 'general'
       confidence.value = 1
-      regionResults.value = data.results ?? []
+      // Same order as sent: remember which box on the photo each came from.
+      regionResults.value = (data.results ?? []).map((r, k) => ({ ...r, regionIndex: selectedIndices[k] }))
     } catch (err) {
       errorMessage.value = err.message || 'Something went wrong translating those regions.'
     } finally {
@@ -464,6 +495,7 @@ export function useImageTranslate() {
     regionResults,
     detectAndScan,
     toggleRegionSelection,
+    selectAllRegions,
     translateSelectedRegions,
     reselectRegions,
     useWholeImageInstead,
