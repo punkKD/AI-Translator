@@ -13,6 +13,7 @@ import DocumentView from './views/DocumentView.vue'
 import GlossaryView from './views/GlossaryView.vue'
 import TabBar from './components/TabBar.vue'
 import ShowOverlay from './components/ShowOverlay.vue'
+import ConnectionBanner from './components/ConnectionBanner.vue'
 import { glossaryDraft } from './composables/useGlossaryAdmin'
 import { useTranslate } from './composables/useTranslate'
 import { pushLayer, goBack } from './composables/useBackNavigation'
@@ -90,6 +91,8 @@ function back() {
 
 <template>
   <div class="app" :class="{ 'with-tabs': showTabs }">
+    <ConnectionBanner />
+
     <HomeView
       v-if="currentView === 'home'"
       :source-lang="t.sourceLang.value"

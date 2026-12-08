@@ -1,5 +1,6 @@
 import { ref, computed } from 'vue'
 import { useDeviceId } from './useDeviceId'
+import { remember, recall } from '../lib/recentStore'
 
 /**
  * Holds all translate state + the API call.
@@ -35,6 +36,12 @@ export function useTranslate() {
   // and how many similar past translations the AI was shown.
   const glossaryTerms = ref([])
   const examplesUsed = ref(0)
+  // Answered from the phone's own copy (no connection): the time it was
+  // originally translated, else null.
+  const fromDevice = ref(null)
+  // Couldn't reach the server and nothing was saved for this text: the
+  // Text screen retries by itself once the connection is back.
+  const waitingForConnection = ref(false)
   // The language the current result was translated FROM, never 'auto'.
   const resultSourceLang = computed(() =>
     sourceLang.value !== 'auto' ? sourceLang.value : detectedLang.value || '',
@@ -68,6 +75,8 @@ export function useTranslate() {
     fromVerifiedMemory.value = false
     glossaryTerms.value = []
     examplesUsed.value = 0
+    fromDevice.value = null
+    waitingForConnection.value = false
   }
 
   /** Apply a record returned by PATCH /translate/history/text/{id}. */
@@ -122,17 +131,54 @@ export function useTranslate() {
       fromVerifiedMemory.value = Boolean(data.from_verified_memory)
       glossaryTerms.value = data.glossary_terms ?? []
       examplesUsed.value = data.examples_used ?? 0
+      remember({
+        source: sourceText.value,
+        translated: translatedText.value,
+        notes: translatorNotes.value,
+        sourceLang: detectedLang.value || sourceLang.value,
+        requestedSourceLang: sourceLang.value,
+        targetLang: targetLang.value,
+        context: context.value,
+        formality: formality.value,
+      })
 
       return {
         sourceText: sourceText.value,
         translatedText: translatedText.value,
       }
     } catch (err) {
+      if (err.offline) {
+        const saved = recall({
+          source: sourceText.value,
+          requestedSourceLang: sourceLang.value,
+          targetLang: targetLang.value,
+          context: context.value,
+          formality: formality.value,
+        })
+        if (saved) {
+          showSaved(saved)
+          return { sourceText: sourceText.value, translatedText: translatedText.value }
+        }
+        waitingForConnection.value = err.kind !== 'timeout'
+      }
       errorMessage.value = err.message || 'Something went wrong. Try again.'
       return null
     } finally {
       isLoading.value = false
     }
+  }
+
+  /** Show a translation from the phone's own copy (recentStore). */
+  function showSaved(saved) {
+    clearResultMeta()
+    errorMessage.value = ''
+    sourceText.value = saved.source
+    targetLang.value = saved.targetLang
+    translatedText.value = saved.translated
+    translatorNotes.value = saved.notes || ''
+    detectedLang.value = saved.sourceLang || ''
+    detectedLangCandidates.value = []
+    fromDevice.value = saved.at || Date.now()
   }
 
   return {
@@ -143,6 +189,9 @@ export function useTranslate() {
     formality,
     glossaryTerms,
     examplesUsed,
+    fromDevice,
+    waitingForConnection,
+    showSaved,
     resultSourceLang,
     detectedLang,
     detectedLangCandidates,
