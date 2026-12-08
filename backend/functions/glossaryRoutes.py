@@ -24,6 +24,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, field_validator
 
 from functions import glossary
+from functions.settingNames import canonical_setting
 
 router = APIRouter(prefix="/translate/glossary")
 
@@ -90,7 +91,7 @@ class GlossaryEntryIn(BaseModel):
         return forced
 
     def clean_context(self) -> Optional[str]:
-        return (self.context or "").strip() or None
+        return canonical_setting(self.context or "") or None
 
 
 def _bad_request(e: ValueError):

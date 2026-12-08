@@ -34,6 +34,34 @@ function onCustomInput(value) {
   if (value.trim()) emit('update:modelValue', value.trim())
 }
 
+// A custom setting can be typed by its other names (SETTING_NAMES on the
+// server: local names in Korean, Chinese, romanised). The server resolves
+// them on every request; this just confirms which setting a name means.
+const matched = ref(null) // { typed, setting } once the server knows the name
+let lookupTimer = null
+watch(
+  [customText, showCustomInput],
+  ([text, shown]) => {
+    clearTimeout(lookupTimer)
+    const typed = (text || '').trim()
+    if (!shown || !typed) {
+      matched.value = null
+      return
+    }
+    lookupTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/translate/setting?name=${encodeURIComponent(typed)}`)
+        const data = res.ok ? await res.json() : null
+        if (customText.value.trim() !== typed) return // typed on meanwhile
+        matched.value = data?.known ? { typed, setting: data.setting } : null
+      } catch {
+        // offline: no confirmation, the server still resolves it later
+      }
+    }, 350)
+  },
+  { immediate: true },
+)
+
 // Keep in sync if the parent resets context externally (e.g. a "reset" action).
 watch(
   () => props.modelValue,
@@ -69,6 +97,11 @@ watch(
       placeholder="Describe the setting, e.g. Job interview"
       maxlength="80"
     />
+    <p v-if="matched" class="matched">
+      ✓ {{ matched.typed.toLowerCase() === matched.setting.toLowerCase()
+        ? `Your ${matched.setting} setting`
+        : `Same as your ${matched.setting} setting` }}
+    </p>
   </div>
 </template>
 
@@ -125,6 +158,13 @@ watch(
   font-family: var(--font-body);
   font-size: 14px;
   color: var(--text);
+}
+
+.matched {
+  margin: -2px 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
 }
 
 .custom-input::placeholder {

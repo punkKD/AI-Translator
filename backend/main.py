@@ -28,6 +28,7 @@ from functions.dishStore import (
 from functions import enrichment, deeplClient
 from functions import sentenceCheck as sentence_check
 from functions import wordLookup as word_lookup
+from functions.settingNames import SettingName, OptionalSettingName, canonical_setting, is_setting_name
 import base64
 import tempfile
 import cohere
@@ -67,7 +68,7 @@ class TextTranslateRequest(BaseModel):
     target_lang: str = "English"
     # Conversation/document setting: "Office", "Restaurant", a custom
     # free-text description, or "General" to let the model decide.
-    context: Optional[str] = "General"
+    context: OptionalSettingName = "General"
     # Set by useDictation.js's final translate() call after the mic stops --
     # the id the /translate/realtime socket handed back once it finished
     # writing that dictation's audio to disk. Links this text translation
@@ -148,7 +149,7 @@ class ImageTranslateRequest(BaseModel):
     # and translation-memory/history scoping, same as everywhere else in
     # the app. Typing a custom value here (e.g. "wmd") is how a glossary
     # entry scoped to that context gets applied to image-scanned content.
-    context: str = "General"
+    context: SettingName = "General"
     # For the places lookup (restaurant/landmark categories) -- both
     # optional. country alone still lets a search happen (just less
     # precisely) if location sharing was declined.
@@ -753,7 +754,7 @@ def detect_regions(req: DetectRegionsRequest) -> DetectRegionsResponse:
 class TranslateRegionsRequest(BaseModel):
     texts: list[str]
     target_lang: str = "English"
-    context: str = "General"
+    context: SettingName = "General"
     # Set from the "What are you scanning?" hint at scan time -- this is
     # the ONLY category-like signal available here, since /detect-regions
     # deliberately never runs Cohere classification at all (that's the
@@ -845,13 +846,21 @@ def translate_regions(req: TranslateRegionsRequest) -> TranslateRegionsResponse:
     return TranslateRegionsResponse(results=results)
 
 
+@app.get("/translate/setting")
+def resolve_setting(name: str = ""):
+    """Which setting a typed name stands for (its local names, from
+    SETTING_NAMES in .env). known: the name is one of them."""
+    typed = name.strip()
+    return {"setting": canonical_setting(typed), "known": is_setting_name(typed)}
+
+
 class CheckRequest(BaseModel):
     text: str
     # The language the sentence is written in -- normally the one being
     # spoken on the trip. "auto" detects it.
     lang: str = "auto"
     explain_lang: str = "en"  # language of the explanations
-    context: str = "General"
+    context: SettingName = "General"
     formality: Optional[str] = None  # "formal" / "casual" to aim for that register
 
 

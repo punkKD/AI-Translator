@@ -64,6 +64,7 @@ from functions.textTranslator import translate_speech
 from functions.storage import record_translation
 from functions.translationMemory import get_memory
 from functions.glossary import find_matches, exact_match as glossary_exact_match
+from functions.settingNames import canonical_setting
 
 logger = logging.getLogger(__name__)
 
@@ -313,7 +314,7 @@ async def realtime_ws(ws: WebSocket) -> None:
                 if kind == "config":
                     config.source_lang = payload.get("source_lang", config.source_lang)
                     config.target_lang = payload.get("target_lang", config.target_lang)
-                    config.context = payload.get("context", config.context)
+                    config.context = canonical_setting(payload.get("context", config.context)) or "General"
                     config.mode = payload.get("mode", config.mode)
                     config.device_id = payload.get("device_id", config.device_id)
                     ensure_recording_started()
