@@ -5,6 +5,8 @@ import TranslateInput from '../components/TranslateInput.vue'
 import OutputCard from '../components/OutputCard.vue'
 import VerifyBar from '../components/VerifyBar.vue'
 import SettingSelect from '../components/SettingSelect.vue'
+import FormalitySelect from '../components/FormalitySelect.vue'
+import ResultTools from '../components/ResultTools.vue'
 import { useDictation } from '../composables/useDictation'
 import { labelFor } from '../constants/languages'
 
@@ -67,7 +69,10 @@ async function runTranslate() {
         @swap="t.swapLanguages"
       />
 
-      <SettingSelect v-model="t.context.value" />
+      <div class="settings-row">
+        <SettingSelect v-model="t.context.value" />
+        <FormalitySelect v-model="t.formality.value" />
+      </div>
 
       <TranslateInput
         v-model="t.sourceText.value"
@@ -86,6 +91,23 @@ async function runTranslate() {
         :text="t.translatedText.value"
         :is-loading="t.isLoading.value"
         placeholder="Translation appears here"
+        :lang="t.targetLang.value"
+        :lookup-lang="t.resultSourceLang.value"
+        :terms="t.glossaryTerms.value"
+        :context="t.context.value"
+      />
+
+      <p v-if="t.examplesUsed.value && !t.isLoading.value" class="examples-note">
+        Guided by {{ t.examplesUsed.value }} similar past translation{{ t.examplesUsed.value > 1 ? 's' : '' }}
+      </p>
+
+      <ResultTools
+        v-if="t.translatedText.value && !t.isLoading.value && t.resultSourceLang.value"
+        :source="t.sourceText.value"
+        :translated="t.translatedText.value"
+        :source-lang="t.resultSourceLang.value"
+        :target-lang="t.targetLang.value"
+        :context="t.context.value"
       />
 
       <VerifyBar
@@ -177,6 +199,19 @@ async function runTranslate() {
   flex-direction: column;
   gap: 14px;
   padding-bottom: 12px;
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.examples-note {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin: -6px 0 0 4px;
 }
 
 .detected {

@@ -104,7 +104,7 @@ function openText() {
         </template>
       </FeatureCard>
 
-      <FeatureCard title="Conversation" tint="green" disabled>
+      <FeatureCard title="Conversation" tint="green" @select="emit('navigate', 'conversation')">
         <template #icon>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8l-5 3z" />
@@ -121,7 +121,7 @@ function openText() {
         </template>
       </FeatureCard>
 
-      <FeatureCard title="Scan" tint="cyan" @select="emit('navigate', 'image')" disabled>
+      <FeatureCard title="Documents" tint="cyan" @select="emit('navigate', 'document')">
         <template #icon>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
@@ -133,16 +133,16 @@ function openText() {
 
     <FeatureCard
       class="wide-card"
-      title="Screen"
-      description="Browse pages in your native language as screen content is translated in real time."
-      tint="neutral"
+      title="Phrasebook"
+      description="Phrases you've saved. Works offline, with read-aloud."
+      tint="amber"
       wide
-      disabled
+      @select="emit('navigate', 'phrasebook')"
     >
       <template #icon>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="12" rx="2" />
-          <path d="M8 20h8M12 16v4" />
+          <path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z" />
+          <path d="M5 17a3 3 0 0 1 3-3h11" />
         </svg>
       </template>
     </FeatureCard>

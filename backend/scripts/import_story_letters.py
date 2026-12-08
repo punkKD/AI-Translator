@@ -22,13 +22,14 @@ since a user might translate ko->en OR en->ko through the live app, and
 translation memory buckets strictly by (source_lang, target_lang, context)
 -- a one-directional import would only ever serve half of the real use.
 
-Context defaults to writing under BOTH "General" (the app's own default
-context) and "wmd" (the context established in this project's glossary
-work) -- translation memory buckets strictly by (source_lang, target_lang,
-context) with no fuzzy cross-context matching, so importing under only one
-context would silently never be found by requests using the other. Edit
-IMPORT_CONTEXTS below if this content is only ever translated under one
-specific context in practice, to avoid the redundant extra records.
+Written under the "wmd" setting only (override with --contexts): the
+story pairs are private material, so they should only ever answer or
+inform translations made under that setting -- never "General". They
+feed both translation memory (near-identical reuse) and the similar-
+examples index (functions/examples.py).
+
+Safe to re-run: pairs already imported (same text, direction and
+setting) are skipped, so importing an updated file only adds the new ones.
 
 Timestamps on imported records are the IMPORT time, not the original
 letter's date -- deliberately simplified, since neither translation memory
@@ -37,21 +38,34 @@ only affects which day-file the record physically lands in, which doesn't
 need historical accuracy for either consumer.
 
 Usage (run inside the backend container so it can import functions.storage):
-    docker exec kd-translate python scripts/import_story_letters.py /app/data/story_pairs.jsonl
+    docker exec kd-translate python scripts/import_story_letters.py /app/data/story_pairs_paragraphs.jsonl
+    docker exec kd-translate python scripts/import_story_letters.py FILE --contexts wmd,General
 """
 
+import argparse
 import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/app")  # so `from functions...` resolves inside the container
+# Resolves `functions` both inside the container (/app) and from a checkout.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from functions.storage import record_translation  # noqa: E402
+from functions.storage import record_translation, iter_records  # noqa: E402
 
-IMPORT_CONTEXTS = ["General", "wmd"]
+IMPORT_CONTEXTS = ["wmd"]
 
 
-def main(pairs_path: str) -> None:
+def _key(source_text: str, source_lang: str, target_lang: str, context: str) -> tuple:
+    return (" ".join(source_text.split()), source_lang, target_lang, context)
+
+
+def main(pairs_path: str, contexts: list[str] = IMPORT_CONTEXTS) -> None:
+    IMPORT_CONTEXTS = contexts  # noqa: N806 -- the loop below reads this name
+    existing = {
+        _key(r.get("source_text", ""), r.get("source_lang", ""), r.get("target_lang", ""), r.get("context", ""))
+        for r in iter_records() if r.get("channel") == "imported"
+    }
+    skipped_existing = 0
     path = Path(pairs_path)
     if not path.exists():
         print(f"File not found: {pairs_path}")
@@ -84,6 +98,10 @@ def main(pairs_path: str) -> None:
             # cross-context matching, so a single-context import would
             # only ever be found by requests using that exact context.
             for context in IMPORT_CONTEXTS:
+                if _key(text_a, lang_a, lang_b, context) in existing:
+                    skipped_existing += 2
+                    continue
+                existing.add(_key(text_a, lang_a, lang_b, context))
                 record_translation(
                     source_text=text_a,
                     translated_text=text_b,
@@ -107,14 +125,18 @@ def main(pairs_path: str) -> None:
 
     print(f"\nDone. Wrote {written} records ({written // (2 * len(IMPORT_CONTEXTS))} pairs x "
           f"{len(IMPORT_CONTEXTS)} context(s) x 2 directions).")
+    if skipped_existing:
+        print(f"Skipped {skipped_existing} records already imported earlier.")
     if skipped_empty:
         print(f"Skipped {skipped_empty} pairs with empty text on one side.")
-    print(f"Contexts used: {IMPORT_CONTEXTS} -- edit IMPORT_CONTEXTS at the top of this")
-    print("script if this content is only ever translated under one specific context.")
+    print(f"Contexts used: {IMPORT_CONTEXTS}")
+    print("Restart the app (docker compose restart kd-translate) so translation memory reloads.")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Usage: python import_story_letters.py <path-to-story_pairs.jsonl>")
-        sys.exit(1)
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser(description="Import aligned story pairs into translation storage.")
+    parser.add_argument("pairs_path")
+    parser.add_argument("--contexts", default=",".join(IMPORT_CONTEXTS),
+                        help="comma-separated settings to import under (default: wmd)")
+    args = parser.parse_args()
+    main(args.pairs_path, [c.strip() for c in args.contexts.split(",") if c.strip()])

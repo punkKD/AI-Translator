@@ -81,6 +81,9 @@ class TranslationMemory:
         # bucket key -> list of (normalized_source, record)
         self._buckets: dict[tuple, list[tuple[str, dict]]] = {}
         self._loaded = False
+        # Bumped whenever the index is dropped, so anything built on top of
+        # a bucket (the examples index) knows to rebuild rather than extend.
+        self.generation = 0
 
     def _bucket_key(self, source_lang: str, target_lang: str, context: str) -> tuple:
         return (source_lang, target_lang, context)
@@ -106,6 +109,7 @@ class TranslationMemory:
         with self._lock:
             self._buckets = {}
             self._loaded = False
+            self.generation += 1
 
     def _index(self, record: dict) -> None:
         if record.get("channel", "text") not in INDEXED_CHANNELS:
@@ -116,6 +120,8 @@ class TranslationMemory:
         # once verified by the user they're trustworthy either way.
         if not verified and (record.get("from_memory") or record.get("glossary_applied") or record.get("from_glossary")):
             return
+        if record.get("formality"):
+            return  # a forced register must not answer requests that didn't ask for it
         key = self._bucket_key(
             record.get("source_lang", ""),
             record.get("target_lang", ""),
@@ -132,6 +138,13 @@ class TranslationMemory:
         self._ensure_loaded()
         with self._lock:
             self._index(record)
+
+    def records_for(self, source_lang: str, target_lang: str, context: str) -> list[tuple[str, dict]]:
+        """Every indexed (normalized_source, record) pair in one bucket, in
+        the order they were added. The list only ever grows until the next
+        invalidate(), so callers can index it incrementally by length."""
+        self._ensure_loaded()
+        return self._buckets.get(self._bucket_key(source_lang, target_lang, context), [])
 
     def lookup(
         self,

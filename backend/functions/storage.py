@@ -55,6 +55,7 @@ def record_translation(
     verified: bool = False,
     glossary_applied: bool = False,
     from_glossary: bool = False,
+    formality: Optional[str] = None,
 ) -> dict:
     """Append one translation event. Returns the record actually written.
 
@@ -98,6 +99,10 @@ def record_translation(
         # Answered straight from the glossary (the whole input was a term).
         "from_glossary": from_glossary,
     }
+    if formality:
+        # A forced register ("formal"/"casual") -- kept out of translation
+        # memory so it never answers a request that didn't ask for it.
+        record["formality"] = formality
 
     line = json.dumps(record, ensure_ascii=False) + "\n"
 

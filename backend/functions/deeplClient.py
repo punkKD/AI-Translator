@@ -30,6 +30,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from html import escape, unescape
@@ -101,7 +102,14 @@ def _restore(text: str) -> str:
     return unescape(re.sub(r"</?x>", "", text)).strip()
 
 
-def _request(texts: list[str], source: str | None, target: str, context: str | None) -> list[str] | None:
+# "prefer_" variants: DeepL applies the register where the target language
+# supports it and silently ignores it elsewhere (a plain "more" would make
+# the whole request fail for e.g. English).
+_FORMALITY = {"formal": "prefer_more", "casual": "prefer_less"}
+
+
+def _request(texts: list[str], source: str | None, target: str, context: str | None,
+             formality: str | None = None) -> list[str] | None:
     body = {
         "text": texts,
         "target_lang": target,
@@ -110,6 +118,8 @@ def _request(texts: list[str], source: str | None, target: str, context: str | N
     }
     if source:
         body["source_lang"] = source
+    if _FORMALITY.get(formality or ""):
+        body["formality"] = _FORMALITY[formality]
     if context:
         body["context"] = context  # guides the translation; not translated or billed
 
@@ -147,6 +157,7 @@ def translate_texts(
     target_lang: str,
     context: str = "General",
     hint: str | None = None,
+    formality: str | None = None,
 ) -> list[str] | None:
     """Translates every text, in order. Splits into DeepL's 50-text
     requests and sends those in parallel. Returns None if ANY part fails,
@@ -172,16 +183,103 @@ def translate_texts(
     chunks = [prepared[i:i + MAX_TEXTS_PER_REQUEST] for i in range(0, len(prepared), MAX_TEXTS_PER_REQUEST)]
 
     if len(chunks) == 1:
-        results = [_request(chunks[0], source, target, deepl_context)]
+        results = [_request(chunks[0], source, target, deepl_context, formality)]
     else:
         with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL_REQUESTS, len(chunks))) as pool:
-            results = list(pool.map(lambda c: _request(c, source, target, deepl_context), chunks))
+            results = list(pool.map(lambda c: _request(c, source, target, deepl_context, formality), chunks))
 
     if any(r is None for r in results):
         return None
     return [t for chunk in results for t in chunk]
 
 
-def translate_text(text: str, source_lang: str, target_lang: str, context: str = "General", hint: str | None = None) -> str | None:
-    result = translate_texts([text], source_lang, target_lang, context, hint)
+def translate_text(text: str, source_lang: str, target_lang: str, context: str = "General",
+                   hint: str | None = None, formality: str | None = None) -> str | None:
+    result = translate_texts([text], source_lang, target_lang, context, hint, formality)
     return result[0] if result else None
+
+
+# --------------------------------------------------------------- documents --
+# DeepL translates whole files and keeps their layout. Free plan: each
+# document counts as at least 50,000 characters against the 500,000/month
+# quota, so roughly 10 documents a month.
+DOCUMENT_TYPES = {".docx", ".pptx", ".xlsx", ".pdf", ".txt", ".html", ".htm", ".srt", ".xlf", ".xliff"}
+_DOCUMENT_TIMEOUT_S = 180
+
+
+class DocumentError(Exception):
+    """Raised with a message that's safe to show the user."""
+
+
+def _multipart(fields: dict, file_field: str, filename: str, content: bytes) -> tuple[bytes, str]:
+    boundary = f"----kd{int(time.time() * 1000)}"
+    parts = []
+    for name, value in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+    safe_name = filename.replace('"', "")
+    parts.append(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{safe_name}"\r\n'
+        f"Content-Type: application/octet-stream\r\n\r\n".encode() + content + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode())
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def _document_call(path: str, data: bytes | None = None, content_type: str | None = None,
+                   form: dict | None = None) -> bytes:
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        content_type = "application/x-www-form-urlencoded"
+    headers = {"Authorization": f"DeepL-Auth-Key {DEEPL_API_KEY}"}
+    if content_type:
+        headers["Content-Type"] = content_type
+    req = urllib.request.Request(f"{_HOST}{path}", data=data, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as res:
+            return res.read()
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = json.loads(e.read().decode("utf-8")).get("message", "")
+        except Exception:
+            pass
+        if e.code == 456:
+            raise DocumentError("DeepL's monthly quota is used up.") from e
+        if e.code == 413:
+            raise DocumentError("That file is too large for DeepL.") from e
+        raise DocumentError(f"DeepL couldn't translate this file ({detail or f'HTTP {e.code}'}).") from e
+    except urllib.error.URLError as e:
+        raise DocumentError("Couldn't reach DeepL.") from e
+
+
+def translate_document(filename: str, content: bytes, source_lang: str, target_lang: str,
+                       formality: str | None = None) -> bytes:
+    """Upload, wait for DeepL to finish, and return the translated file."""
+    if not is_configured():
+        raise DocumentError("Document translation needs a DeepL API key (DEEPL_API_KEY).")
+    ext = os.path.splitext(filename.lower())[1]
+    if ext not in DOCUMENT_TYPES:
+        raise DocumentError(f"Unsupported file type. Use one of: {', '.join(sorted(DOCUMENT_TYPES))}.")
+
+    fields = {"target_lang": _target_code(target_lang)}
+    source = _source_code(source_lang)
+    if source:
+        fields["source_lang"] = source
+    if _FORMALITY.get(formality or ""):
+        fields["formality"] = _FORMALITY[formality]
+    body, content_type = _multipart(fields, "file", filename, content)
+    started = json.loads(_document_call("/v2/document", body, content_type))
+    handle = {"document_key": started["document_key"]}
+    doc_path = f"/v2/document/{started['document_id']}"
+
+    deadline = time.time() + _DOCUMENT_TIMEOUT_S
+    while True:
+        status = json.loads(_document_call(doc_path, form=handle))
+        state = status.get("status")
+        if state == "done":
+            return _document_call(f"{doc_path}/result", form=handle)
+        if state == "error":
+            raise DocumentError(f"DeepL couldn't translate this file ({status.get('error_message', 'unknown error')}).")
+        if time.time() > deadline:
+            raise DocumentError("DeepL is taking too long with this file. Try again later.")
+        time.sleep(min(max(float(status.get("seconds_remaining") or 1), 1), 5))

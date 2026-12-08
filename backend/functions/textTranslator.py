@@ -24,7 +24,7 @@ original respect or sarcasm, include them naturally.
 3. TRANSLATOR'S NOTES: Briefly explain any critical nuances or cultural context that were impossible to fully capture 
 in the {target_lang} text.
 
-{glossary_block}CONTEXT OF THE PIECE: {context}
+{glossary_block}{examples_block}{formality_line}CONTEXT OF THE PIECE: {context}
 
 TEXT TO TRANSLATE:{text}
 
@@ -37,11 +37,31 @@ if the input text is structured, segment it into paragraphs or bullet points in 
 
 
 
-def translate_adaptive(text: str, source_lang: str, target_lang: str, context: str = "General"):
+FORMALITY_LINES = {
+    "formal": "REGISTER: use a formal, polite register (e.g. Korean 존댓말/합니다체, Japanese です/ます, "
+              "Chinese 您, French/Spanish vous/usted), whatever the source's register.",
+    "casual": "REGISTER: use a casual, friendly register (e.g. Korean 반말, Japanese plain form, "
+              "Chinese 你, French/Spanish tu/tú), whatever the source's register.",
+}
+
+
+def formality_line(formality: str | None) -> str:
+    line = FORMALITY_LINES.get((formality or "").lower())
+    return f"{line}\n" if line else ""
+
+
+def translate_adaptive(text: str, source_lang: str, target_lang: str, context: str = "General",
+                       examples: list[dict] | None = None, formality: str | None = None):
+    """examples: similar past pairs from functions.examples -- shown to the
+    model as reference for terminology and style. formality: "formal",
+    "casual", or None/"auto" to follow the source."""
+    from functions.examples import build_examples_block
+
     # Glossary check runs on the RAW codes/context (e.g. "ko", "wmd") --
     # before name_for() converts them for the prompt's own readability.
     glossary_matches = find_matches(text, source_lang, target_lang, context)
     glossary_block = build_glossary_instruction(glossary_matches)
+    examples_block = build_examples_block(examples or [], name_for(source_lang), name_for(target_lang))
 
     # Prompts read better with full names ("Korean") than codes ("ko").
     direct_prompt = metadata_prompt.format(
@@ -50,6 +70,8 @@ def translate_adaptive(text: str, source_lang: str, target_lang: str, context: s
         context=context,
         text=text,
         glossary_block=glossary_block,
+        examples_block=examples_block,
+        formality_line=formality_line(formality),
     )
     direct_res = chat_with_retry(model="command-a-translate", messages=[{"role": "user", "content": direct_prompt}])
     direct_translation = direct_res.message.content[0].text
@@ -208,7 +230,7 @@ def detect_language_llm(text: str):
 speech_prompt = """Translate the following spoken sentence from {source_lang} into {target_lang}.
 This is live speech from a conversation, so keep it natural and colloquial.
 {context_line}
-{glossary_block}Reply with the translation ONLY: no preamble, no headings, no notes, no quotation marks.
+{formality_line}{glossary_block}Reply with the translation ONLY: no preamble, no headings, no notes, no quotation marks.
 
 SENTENCE: {text}"""
 
@@ -218,6 +240,7 @@ def translate_speech(
     source_lang: str,
     target_lang: str,
     context: str = "General",
+    formality: str | None = None,
 ) -> str:
     """Fast, notes-free translation of a single spoken utterance.
 
@@ -229,13 +252,14 @@ def translate_speech(
     description, etc). "General" is omitted from the prompt entirely so the
     model isn't nudged toward a specific register when none was requested.
     """
-    fast = deeplClient.translate_text(text, source_lang, target_lang, context)
+    fast = deeplClient.translate_text(text, source_lang, target_lang, context, formality=formality)
     if fast:
         return fast
-    return _translate_speech_cohere(text, source_lang, target_lang, context)
+    return _translate_speech_cohere(text, source_lang, target_lang, context, formality)
 
 
-def _translate_speech_cohere(text: str, source_lang: str, target_lang: str, context: str = "General") -> str:
+def _translate_speech_cohere(text: str, source_lang: str, target_lang: str, context: str = "General",
+                             formality: str | None = None) -> str:
     context_line = "" if context == "General" else f"SETTING: {context}\n"
     glossary_block = build_glossary_instruction(find_matches(text, source_lang, target_lang, context))
 
@@ -243,6 +267,7 @@ def _translate_speech_cohere(text: str, source_lang: str, target_lang: str, cont
         source_lang=name_for(source_lang),
         target_lang=name_for(target_lang),
         context_line=context_line,
+        formality_line=formality_line(formality),
         glossary_block=glossary_block,
         text=text,
     )

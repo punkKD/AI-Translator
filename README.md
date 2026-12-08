@@ -1,9 +1,10 @@
 # KD Translate
 
-Mobile-first translate app: text, live speech interpretation, dictation,
-translation memory, a user-defined glossary, and history (with audio) for
-both text and realtime sessions. Vue 3 PWA frontend, FastAPI backend,
-Cohere for translation, faster-whisper for local speech-to-text.
+Mobile-first translate app: text, documents, face-to-face conversation,
+live speech interpretation, dictation, menu and image scanning, a phrasebook,
+translation memory, private and public glossaries, and history (with audio).
+Vue 3 PWA frontend, FastAPI backend, DeepL and Cohere for translation,
+faster-whisper for local speech-to-text.
 
 > The `README.md` previously in this repo was a leftover from the very
 > first scaffold, before any of the features below existed. This one
@@ -71,22 +72,11 @@ WebSocket) is proxied to FastAPI on :8000 — see `vite.config.js`.
 Set `COHERE_API_KEY` in your environment (or a `.env` file) before starting
 the backend.
 
-## Production (NAS, single container + HTTPS)
+## Production (NAS)
 
-```bash
-echo "COHERE_API_KEY=your-key" > .env
-docker compose -f docker-compose.https.yml up --build
-```
-
-**HTTPS is required**, not optional — the microphone (`getUserMedia`) and
-PWA install both need a secure context, and Android/iOS block them silently
-on plain HTTP. `docker-compose.https.yml` puts Caddy in front; see the
-`Caddyfile` for the three certificate options (self-signed, DNS challenge,
-or Tailscale).
-
-First start downloads the Whisper model — cached in `./models` via a volume
-so rebuilds don't re-fetch it. Translation history, glossary entries, and
-realtime session audio all persist under `./data`.
+See [DEPLOY.md](DEPLOY.md). In short: one `docker-compose.yml`, settings in
+`.env`, and `./deploy.sh` to update. HTTPS is required (microphone and app
+install), via Caddy on the LAN and/or Tailscale from anywhere.
 
 ## Installing as a mobile app
 
@@ -110,6 +100,19 @@ to Home Screen flow, since iOS never fires an automatic install prompt.
   analysis step over the accumulated corpus — not triggered automatically,
   and not meaningful until you have real volume (a few hundred+ pairs per
   language pair).
+- **Similar examples**: under the settings in `EXAMPLE_CONTEXTS` (default
+  `wmd`), the most similar past translations (imported story pairs and your
+  own verified ones) are shown to the AI as reference for terminology and
+  style, even when they're too different to reuse directly.
+- **Conversation mode**: split screen for two people, one mic each; turns
+  are translated with the fast path and read aloud.
+- **Under every translation**: tap a word for its meaning (glossary terms
+  are underlined), Listen, pronunciation (Korean romanization, pinyin),
+  back-translation check, save to the phrasebook (offline, on the device).
+  A Formal / Casual switch sets the register.
+- **Documents**: Word, PowerPoint, Excel, PDF and text files translated by
+  DeepL with the layout kept.
+- **Share to the app**: the installed app appears in Android's share sheet.
 - **History**: text translations and realtime sessions (with actual
   recorded audio, replayable and shareable) each have their own page,
   reachable via the history icon in each view's header.

@@ -15,6 +15,7 @@ from functions.historyRoutes import router as history_router
 from functions.storage import record_translation
 from functions.translationMemory import get_memory, apply_paragraph_consistency
 from functions.glossary import find_matches, exact_match as glossary_exact_match
+from functions import examples as example_index
 from functions.imageOcr import extract_text_local
 from functions.googleVision import detect_text_regions, extract_full_text
 from functions.imageStore import save_image
@@ -23,7 +24,7 @@ from functions.dishStore import (
     normalize_course, extract_dietary_tags, classify_food_type, list_all_dishes, COURSES,
     clear_dish_cache,
 )
-from functions import enrichment
+from functions import enrichment, deeplClient
 import base64
 import tempfile
 import cohere
@@ -77,6 +78,19 @@ class TextTranslateRequest(BaseModel):
     # written to history or translation memory -- otherwise every partial
     # sentence became its own History entry and a memory fragment.
     preview: bool = False
+    # "full": the nuanced prompt with translator's notes (Text screen).
+    # "fast": DeepL first, short Cohere prompt as fallback, no notes --
+    # conversation mode and the back-translation check, where a second of
+    # latency matters more than notes.
+    mode: str = "full"
+    # "auto" follows the source's register; "formal"/"casual" force one.
+    formality: str = "auto"
+
+
+class GlossaryTermUsed(BaseModel):
+    term: str
+    translation: str
+    scope: str = "public"
 
 
 class TextTranslateResponse(BaseModel):
@@ -104,6 +118,10 @@ class TextTranslateResponse(BaseModel):
     # History record for this result -- what the Correct/Edit buttons
     # update. None for previews, which aren't saved.
     record_id: Optional[str] = None
+    # How many similar past translations were shown to the AI as examples.
+    examples_used: int = 0
+    # Glossary rules that applied -- the UI highlights these in the result.
+    glossary_terms: list[GlossaryTermUsed] = []
 
 
 class ImageTranslateRequest(BaseModel):
@@ -223,9 +241,20 @@ def translate_text(req: TextTranslateRequest)-> TextTranslateResponse:
             source_lang, confidence = candidates[0] if candidates else ("unknown", 0.0)
             candidate_payload = [{"lang": lang, "confidence": conf} for lang, conf in candidates]
 
+        formality = req.formality if req.formality in ("formal", "casual") else None
+        fast = req.mode == "fast"
+        glossary_matches = find_matches(req.source_text, source_lang, req.target_lang, req.context)
+        glossary_terms = [
+            GlossaryTermUsed(term=m["term"], translation=m["forced_translation"], scope=m.get("scope", "public"))
+            for m in glossary_matches
+        ]
+
         def respond(translated_text: str, translator_notes: str = "", *, record: Optional[dict] = None,
-                    from_memory: bool = False, from_glossary: bool = False, from_verified_memory: bool = False):
+                    from_memory: bool = False, from_glossary: bool = False, from_verified_memory: bool = False,
+                    examples_used: int = 0):
             return TextTranslateResponse(
+                examples_used=examples_used,
+                glossary_terms=glossary_terms,
                 detected_lang=source_lang,
                 confidence=confidence,
                 detected_lang_candidates=candidate_payload,
@@ -251,6 +280,7 @@ def translate_text(req: TextTranslateRequest)-> TextTranslateResponse:
                 confidence=confidence,
                 audio_filename=f"{req.audio_id}.wav" if req.audio_id else None,
                 device_id=req.device_id,
+                formality=formality,
                 **flags,
             )
 
@@ -266,14 +296,17 @@ def translate_text(req: TextTranslateRequest)-> TextTranslateResponse:
         # 2. Translation memory. When a glossary rule applies to part of the
         # text, only a VERIFIED memory entry is trusted -- an unverified one
         # may predate the rule, while a verified one was approved by the user.
-        glossary_matches = find_matches(req.source_text, source_lang, req.target_lang, req.context)
+        # Skipped when a register is forced: memory doesn't record which
+        # register a past translation used.
         memory = get_memory()
         verified_only = bool(glossary_matches)
-        hit = memory.lookup(req.source_text, source_lang, req.target_lang, req.context, verified_only=verified_only)
-        # Sentence-level fallback: every sentence seen before, even if this
-        # exact combination of them hasn't been.
-        if hit is None and not verified_only:
-            hit = memory.lookup_all_sentences(req.source_text, source_lang, req.target_lang, req.context)
+        hit = None
+        if not formality:
+            hit = memory.lookup(req.source_text, source_lang, req.target_lang, req.context, verified_only=verified_only)
+            # Sentence-level fallback: every sentence seen before, even if
+            # this exact combination of them hasn't been.
+            if hit is None and not verified_only:
+                hit = memory.lookup_all_sentences(req.source_text, source_lang, req.target_lang, req.context)
 
         if hit is not None:
             # The history copy starts unverified: verification lives on the
@@ -284,21 +317,32 @@ def translate_text(req: TextTranslateRequest)-> TextTranslateResponse:
                            from_memory=True, from_verified_memory=hit.verified)
 
         # 3. AI.
-        translated_text = translate_adaptive(req.source_text, source_lang, req.target_lang, context=req.context)
-        translated_text, translator_notes = parse_translation_response(translated_text)
+        examples_used = 0
+        if fast:
+            translated_text = translate_speech(req.source_text, source_lang, req.target_lang, req.context, formality)
+            translator_notes = ""
+        else:
+            # Similar past translations (opted-in settings only) as reference.
+            examples = example_index.find_examples(req.source_text, source_lang, req.target_lang, req.context)
+            examples_used = len(examples)
+            translated_text = translate_adaptive(req.source_text, source_lang, req.target_lang, context=req.context,
+                                                 examples=examples, formality=formality)
+            translated_text, translator_notes = parse_translation_response(translated_text)
 
         # Paragraph-level consistency pass: any paragraph with an established
         # translation in memory is swapped back to that phrasing. Only when
-        # source and output paragraph counts line up exactly.
-        translated_text, _ = apply_paragraph_consistency(
-            req.source_text, translated_text, source_lang, req.target_lang, req.context
-        )
+        # source and output paragraph counts line up exactly. Not with a
+        # forced register: memory's phrasing may be in the other one.
+        if not formality:
+            translated_text, _ = apply_paragraph_consistency(
+                req.source_text, translated_text, source_lang, req.target_lang, req.context
+            )
 
         record = save(translated_text, translator_notes, glossary_applied=bool(glossary_matches))
         # A glossary-shaped result isn't fed into memory until verified: if
         # the rule is later edited or deleted, it would otherwise keep
         # surfacing as if it were still authoritative.
-        if record and not glossary_matches:
+        if record and not glossary_matches and not formality:
             memory.add(record)
     except cohere.errors.TooManyRequestsError:
         raise HTTPException(
@@ -308,7 +352,7 @@ def translate_text(req: TextTranslateRequest)-> TextTranslateResponse:
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-    return respond(translated_text, translator_notes, record=record)
+    return respond(translated_text, translator_notes, record=record, examples_used=examples_used)
 
 
 @app.post("/translate/image", response_model=ImageTranslateResponse)
@@ -758,6 +802,47 @@ def translate_regions(req: TranslateRegionsRequest) -> TranslateRegionsResponse:
         raise HTTPException(status_code=500, detail=str(e))
 
     return TranslateRegionsResponse(results=results)
+
+
+class DocumentTranslateRequest(BaseModel):
+    filename: str
+    file_base64: str
+    source_lang: Optional[str] = "auto"
+    target_lang: str = "en"
+    formality: str = "auto"
+
+
+class DocumentTranslateResponse(BaseModel):
+    filename: str
+    file_base64: str
+
+
+MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
+
+
+@app.post("/translate/document", response_model=DocumentTranslateResponse)
+def translate_document(req: DocumentTranslateRequest) -> DocumentTranslateResponse:
+    """Whole-file translation via DeepL, keeping the layout (Word,
+    PowerPoint, Excel, PDF, text, HTML). Glossary rules don't apply here:
+    DeepL translates the file on its side."""
+    try:
+        content = base64.b64decode(req.file_base64)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid file data")
+    if len(content) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(status_code=413, detail="Files up to 20 MB are supported.")
+    try:
+        translated = deeplClient.translate_document(
+            req.filename, content, req.source_lang or "auto", req.target_lang,
+            req.formality if req.formality in ("formal", "casual") else None,
+        )
+    except deeplClient.DocumentError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    stem, ext = os.path.splitext(req.filename)
+    return DocumentTranslateResponse(
+        filename=f"{stem} ({req.target_lang}){ext}",
+        file_base64=base64.b64encode(translated).decode("ascii"),
+    )
 
 
 @app.get("/translate/health")

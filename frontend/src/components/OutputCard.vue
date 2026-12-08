@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue'
+import TappableText from './TappableText.vue'
 
 const props = defineProps({
   label: { type: String, default: '' },
@@ -8,6 +9,12 @@ const props = defineProps({
   isLoading: { type: Boolean, default: false },
   // Smaller, muted styling — used for the translator's notes card.
   muted: { type: Boolean, default: false },
+  // Set `lang` to make words tappable (meaning shown in lookupLang);
+  // `terms` are glossary rules to underline.
+  lang: { type: String, default: '' },
+  lookupLang: { type: String, default: '' },
+  terms: { type: Array, default: () => [] },
+  context: { type: String, default: 'General' },
 })
 
 const copied = ref(false)
@@ -34,6 +41,14 @@ async function copy() {
       <span class="dot"></span>
     </div>
 
+    <TappableText
+      v-else-if="text && lang"
+      :text="text"
+      :lang="lang"
+      :lookup-lang="lookupLang"
+      :terms="terms"
+      :context="context"
+    />
     <p v-else-if="text" class="output-text">{{ text }}</p>
     <p v-else class="placeholder">{{ placeholder }}</p>
 

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import HomeView from './views/HomeView.vue'
 import TextTranslateView from './views/TextTranslateView.vue'
 import RealtimeView from './views/RealtimeView.vue'
@@ -7,6 +7,9 @@ import ImageTranslateView from './views/ImageTranslateView.vue'
 import MenuBrowserView from './views/MenuBrowserView.vue'
 import TextHistoryView from './views/TextHistoryView.vue'
 import RealtimeHistoryView from './views/RealtimeHistoryView.vue'
+import ConversationView from './views/ConversationView.vue'
+import PhrasebookView from './views/PhrasebookView.vue'
+import DocumentView from './views/DocumentView.vue'
 import { useTranslate } from './composables/useTranslate'
 import { pushLayer, goBack } from './composables/useBackNavigation'
 
@@ -33,6 +36,20 @@ function navigate(view, text = '') {
 function openHistory(from) {
   navigate(from === 'text' ? 'text-history' : 'realtime-history')
 }
+
+// Text shared into the app from another app (Android share sheet -> the
+// installed PWA's share_target in vite.config.js) arrives as URL params.
+onMounted(() => {
+  const params = new URLSearchParams(location.search)
+  const shared = [params.get('title'), params.get('text'), params.get('url')]
+    .filter((v, i, all) => v && all.indexOf(v) === i)
+    .join('\n')
+    .trim()
+  if (!shared) return
+  history.replaceState(history.state, '', location.pathname)
+  t.sourceText.value = ''
+  navigate('text', shared)
+})
 
 // On-screen back arrows behave exactly like the device Back button.
 function back() {
@@ -88,6 +105,24 @@ function back() {
 
     <RealtimeHistoryView
       v-else-if="currentView === 'realtime-history'"
+      @back="back"
+    />
+
+    <ConversationView
+      v-else-if="currentView === 'conversation'"
+      :t="t"
+      @back="back"
+    />
+
+    <PhrasebookView
+      v-else-if="currentView === 'phrasebook'"
+      @back="back"
+      @reuse="navigate('text', $event)"
+    />
+
+    <DocumentView
+      v-else-if="currentView === 'document'"
+      :t="t"
       @back="back"
     />
   </div>

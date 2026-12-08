@@ -1,22 +1,80 @@
-# Plain HTTP. Fine for desktop testing, but the microphone will NOT work
-# on a phone at http://<nas-ip>:8000 - browsers block getUserMedia outside
-# a secure context. Use docker-compose.https.yml for phone use.
+# One compose file for the NAS. Which access methods run is set in .env:
+#
+#   COMPOSE_PROFILES=lan,tailscale   # both (default in .env.example)
+#   COMPOSE_PROFILES=lan             # home network only
+#   COMPOSE_PROFILES=                # app only, http://127.0.0.1:8000 on the NAS
+#
+# Deploy or update with ./deploy.sh (see DEPLOY.md).
+#
+#   lan        Caddy with its own certificate: https://<LAN_IP>:<LAN_HTTPS_PORT>
+#              Phones need Caddy's root certificate installed once (DEPLOY.md).
+#   tailscale  Tailscale serves HTTPS with a real certificate, issued and
+#              renewed automatically: https://kd-translate.<tailnet>.ts.net:7443
+#              Works from anywhere your phone has Tailscale on.
+#
+# HTTPS is required either way: browsers only allow the microphone and app
+# install on a secure connection.
+
 services:
   kd-translate:
-    build:
-      context: .
-      dockerfile: dockerfile
+    build: .
+    image: kd-translate:latest
     container_name: kd-translate
-    ports:
-      - "8000:8000"
+    env_file: .env
     environment:
-      - COHERE_API_KEY=${COHERE_API_KEY}
-      - DEEPL_API_KEY=${DEEPL_API_KEY:-}
-      - WHISPER_MODEL=base        # tiny | base | small | medium
-      - WHISPER_COMPUTE_TYPE=int8
-      - OMP_NUM_THREADS=4         # set to your NAS core count
+      - WHISPER_MODEL=${WHISPER_MODEL:-base}
+      - OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
     volumes:
-      # Persist the downloaded Whisper model across rebuilds
-      - ./models:/app/models
-      - ./data:/app/data
+      - ./models:/app/models # Whisper model, downloaded once
+      - ./data:/app/data # history, audio, images, caches, glossaries
+    # Loopback only: Tailscale (host networking) reaches the app here; the
+    # LAN Caddy reaches it over the compose network as kd-translate:8000.
+    ports:
+      - "127.0.0.1:8000:8000"
     restart: unless-stopped
+
+  caddy:
+    profiles: [lan]
+    image: caddy:2-alpine
+    container_name: kd-caddy
+    environment:
+      - LAN_IP=${LAN_IP:-192.168.1.234}
+    ports:
+      # The NAS's own web interface holds 80/443 (and 5443, 9443, 9999),
+      # so Caddy is published on another port.
+      - "${LAN_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # keeps the certificate authority across restarts
+      - caddy_config:/config
+    depends_on:
+      - kd-translate
+    restart: unless-stopped
+
+  tailscale:
+    profiles: [tailscale]
+    image: tailscale/tailscale:latest
+    container_name: kd-tailscale
+    hostname: kd-translate
+    # Host networking: on this NAS, containers on Docker's bridge network
+    # can't reach Tailscale's servers ("fetch control key ... context
+    # canceled"). It's also what lets it reach the app on 127.0.0.1:8000.
+    network_mode: host
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=false
+      - TS_SERVE_CONFIG=/config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale-serve.json:/config/serve.json:ro
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
+  tailscale-state:

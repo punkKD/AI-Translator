@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useDeviceId } from './useDeviceId'
 
 /**
@@ -14,6 +14,8 @@ export function useTranslate() {
   // Conversation/document setting -- "General" lets the AI decide the tone,
   // or a preset/custom value like "Restaurant" nudges the register.
   const context = ref('General')
+  // 'auto' follows the source's register; 'formal' / 'casual' force one.
+  const formality = ref('auto')
 
   const detectedLang = ref('')
   // Ranked alternatives from the same detection call, most likely first --
@@ -29,6 +31,14 @@ export function useTranslate() {
   const fromGlossary = ref(false)
   const verified = ref(false)
   const fromVerifiedMemory = ref(false)
+  // Glossary rules that shaped the result ([{term, translation, scope}])
+  // and how many similar past translations the AI was shown.
+  const glossaryTerms = ref([])
+  const examplesUsed = ref(0)
+  // The language the current result was translated FROM, never 'auto'.
+  const resultSourceLang = computed(() =>
+    sourceLang.value !== 'auto' ? sourceLang.value : detectedLang.value || '',
+  )
 
   const isLoading = ref(false)
   const errorMessage = ref('')
@@ -56,6 +66,8 @@ export function useTranslate() {
     fromGlossary.value = false
     verified.value = false
     fromVerifiedMemory.value = false
+    glossaryTerms.value = []
+    examplesUsed.value = 0
   }
 
   /** Apply a record returned by PATCH /translate/history/text/{id}. */
@@ -86,6 +98,7 @@ export function useTranslate() {
           source_lang: sourceLang.value,
           target_lang: targetLang.value,
           context: context.value,
+          formality: formality.value,
           audio_id: audioId,
           device_id: deviceId,
           preview,
@@ -107,6 +120,8 @@ export function useTranslate() {
       fromGlossary.value = Boolean(data.from_glossary)
       verified.value = Boolean(data.verified)
       fromVerifiedMemory.value = Boolean(data.from_verified_memory)
+      glossaryTerms.value = data.glossary_terms ?? []
+      examplesUsed.value = data.examples_used ?? 0
 
       return {
         sourceText: sourceText.value,
@@ -125,6 +140,10 @@ export function useTranslate() {
     targetLang,
     sourceText,
     context,
+    formality,
+    glossaryTerms,
+    examplesUsed,
+    resultSourceLang,
     detectedLang,
     detectedLangCandidates,
     translatedText,
