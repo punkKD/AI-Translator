@@ -1,4 +1,5 @@
 <script setup>
+import TappableText from '../components/TappableText.vue'
 import { ref, watch, onUnmounted, nextTick } from 'vue'
 import LanguageBar from '../components/LanguageBar.vue'
 import SettingSelect from '../components/SettingSelect.vue'
@@ -126,7 +127,8 @@ onUnmounted(() => {
       <div v-else class="transcript">
         <article v-for="turn in rt.turns.value" :key="turn.id" class="turn" :class="{ ongoing: !turn.finalized }">
           <p class="turn-source">
-            {{ turn.source }}
+            <TappableText v-if="turn.finalized" :text="turn.source" :lang="turn.detectedLang || 'auto'" :context="t.context.value" inline />
+            <template v-else>{{ turn.source }}</template>
             <span v-if="turn.detectedLang" class="turn-lang">
               {{ labelFor(turn.detectedLang) }}
               <template v-if="turn.langCandidates?.[0]">{{ Math.round(turn.langCandidates[0].confidence * 100) }}%</template>

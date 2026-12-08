@@ -27,6 +27,7 @@ from functions.dishStore import (
 )
 from functions import enrichment, deeplClient
 from functions import sentenceCheck as sentence_check
+from functions import wordLookup as word_lookup
 import base64
 import tempfile
 import cohere
@@ -903,6 +904,49 @@ def check_my_sentence(req: CheckRequest) -> CheckResponse:
         changes=[CheckChange(from_text=c["from"], to_text=c["to"], why=c["why"]) for c in result["changes"]],
         alternatives=[CheckAlternative(**a) for a in result["alternatives"]],
     )
+
+
+class WordLookupRequest(BaseModel):
+    word: str
+    sentence: str = ""  # the text it was tapped in -- decides which meaning
+    lang: str = "auto"  # language of the word; "auto" detects from the sentence
+    explain_lang: str = "en"
+
+
+class WordLookupResponse(BaseModel):
+    word: str
+    lang: str
+    lemma: str
+    pos: str = ""
+    meaning: str
+    note: str = ""
+    other_meanings: list[str] = []
+    basic: bool = False  # True: plain translation only (the AI answer was unusable)
+
+
+@app.post("/translate/word", response_model=WordLookupResponse)
+def lookup_word(req: WordLookupRequest) -> WordLookupResponse:
+    """Tap a word: dictionary form + meaning in this sentence. Not logged."""
+    lang = req.lang
+    if not lang or lang == "auto":
+        lang, _ = detect_language(req.sentence or req.word)
+    explain = req.explain_lang or "en"
+    try:
+        r = word_lookup.lookup_word(req.word, lang, explain, req.sentence)
+        return WordLookupResponse(word=req.word.strip(), lang=lang, **r)
+    except cohere.errors.TooManyRequestsError:
+        raise HTTPException(status_code=429, detail="Lookups are rate-limited right now. Please wait a moment.")
+    except word_lookup.LookupError_ as e:
+        if not req.word.strip() or len(req.word.strip()) > word_lookup.MAX_WORD_CHARS:
+            raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        pass
+    # Fallback: at least the plain meaning of the word.
+    try:
+        meaning = translate_speech(req.word.strip(), lang, explain, "General")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    return WordLookupResponse(word=req.word.strip(), lang=lang, lemma=req.word.strip(), meaning=meaning, basic=True)
 
 
 class DocumentTranslateRequest(BaseModel):

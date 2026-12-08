@@ -7,6 +7,7 @@ import MenuResults from '../components/MenuResults.vue'
 import SettingSelect from '../components/SettingSelect.vue'
 import PhotoOverlay from '../components/PhotoOverlay.vue'
 import ResultTools from '../components/ResultTools.vue'
+import TappableText from '../components/TappableText.vue'
 
 const emit = defineEmits(['back', 'navigate'])
 
@@ -220,8 +221,12 @@ const regionResultsBySection = computed(() => {
         </div>
         <p v-if="overlayReady && !picked" class="overlay-tip">Tap a label for the full text, Listen and Save.</p>
         <div v-if="overlayReady && picked" class="picked-card">
-          <p class="general-text">{{ picked.translated_text }}</p>
-          <p class="general-original">{{ picked.text }}</p>
+          <p class="general-text">
+            <TappableText :text="picked.translated_text" :lang="img.targetLang.value" :lookup-lang="picked.source_lang" :context="img.context.value" inline />
+          </p>
+          <p class="general-original">
+            <TappableText :text="picked.text" :lang="picked.source_lang || 'auto'" :context="img.context.value" inline />
+          </p>
           <p v-if="picked.translator_notes" class="region-notes">{{ picked.translator_notes }}</p>
           <ResultTools
             :source="picked.text"
@@ -295,14 +300,14 @@ const regionResultsBySection = computed(() => {
               <h4 class="region-section-title">{{ group.course }}</h4>
               <div v-for="r in group.items" :key="r.text" class="region-result-card">
                 <p class="general-text">{{ r.translated_text }}</p>
-                <p class="general-original">{{ r.text }}</p>
+                <p class="general-original"><TappableText :text="r.text" :lang="r.source_lang || 'auto'" inline /></p>
               </div>
             </div>
           </template>
           <template v-else>
             <div v-for="r in img.regionResults.value" :key="r.text" class="region-result-card">
               <p class="general-text">{{ r.translated_text }}</p>
-              <p class="general-original">{{ r.text }}</p>
+              <p class="general-original"><TappableText :text="r.text" :lang="r.source_lang || 'auto'" :context="img.context.value" inline /></p>
               <p v-if="r.translator_notes" class="region-notes">{{ r.translator_notes }}</p>
             </div>
           </template>
@@ -353,7 +358,9 @@ const regionResultsBySection = computed(() => {
           <!-- Everything else (menu handled below, persistently): plain extracted + translated text -->
           <template v-else-if="img.category.value !== 'menu'">
             <p v-if="img.translatedText.value" class="general-text">{{ img.translatedText.value }}</p>
-            <p v-if="img.extractedText.value" class="general-original">{{ img.extractedText.value }}</p>
+            <p v-if="img.extractedText.value" class="general-original">
+              <TappableText :text="img.extractedText.value" :lang="img.detectedLang.value || 'auto'" :context="img.context.value" inline />
+            </p>
           </template>
         </template>
       </template>

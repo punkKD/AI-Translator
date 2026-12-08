@@ -7,8 +7,7 @@ import { remember, recall } from './recentStore'
  * -- used for word lookups and the back-translation check.
  */
 export async function quickTranslate(text, sourceLang, targetLang, { context = 'General', formality = 'auto', preview = true, audioId = null } = {}) {
-  // Word lookups and meaning checks are kept on the phone, so a word
-  // looked up once can be looked up again offline.
+  // Kept on the phone, so a meaning check done once works again offline.
   const query = { source: text, requestedSourceLang: sourceLang || 'auto', targetLang, context, formality }
   let res
   try {
@@ -28,7 +27,7 @@ export async function quickTranslate(text, sourceLang, targetLang, { context = '
       }),
     })
   } catch (err) {
-    const saved = err.offline && preview ? recall(query, 'word') : null
+    const saved = err.offline && preview ? recall(query, 'quick') : null
     if (saved) return { translated_text: saved.translated, detected_lang: saved.sourceLang, from_device: true }
     throw err
   }
@@ -38,7 +37,7 @@ export async function quickTranslate(text, sourceLang, targetLang, { context = '
   }
   const data = await res.json()
   if (preview && data.translated_text) {
-    remember({ ...query, translated: data.translated_text, sourceLang: data.detected_lang || sourceLang }, 'word')
+    remember({ ...query, translated: data.translated_text, sourceLang: data.detected_lang || sourceLang }, 'quick')
   }
   return data
 }

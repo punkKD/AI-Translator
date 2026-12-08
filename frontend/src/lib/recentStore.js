@@ -13,8 +13,10 @@ import { ref } from 'vue'
  * No guessing at "similar" sentences on the phone.
  */
 
-const KEYS = { text: 'kd-recent-translations', word: 'kd-recent-lookups' }
-const LIMITS = { text: 300, word: 600 }
+// text: full translations. word: tapped words (the "looked up" list in
+// Saved > Words). quick: other quick translations (meaning checks).
+const KEYS = { text: 'kd-recent-translations', word: 'kd-word-lookups', quick: 'kd-recent-quick' }
+const LIMITS = { text: 300, word: 600, quick: 300 }
 
 function load(kind) {
   try {
@@ -24,7 +26,9 @@ function load(kind) {
   }
 }
 
-const lists = { text: ref(load('text')), word: ref(load('word')) }
+const lists = { text: ref(load('text')), word: ref(load('word')), quick: ref(load('quick')) }
+// The first version kept quick lookups under this key; it's superseded.
+localStorage.removeItem('kd-recent-lookups')
 
 function persist(kind) {
   try {

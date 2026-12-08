@@ -14,6 +14,7 @@ import GlossaryView from './views/GlossaryView.vue'
 import TabBar from './components/TabBar.vue'
 import ShowOverlay from './components/ShowOverlay.vue'
 import ConnectionBanner from './components/ConnectionBanner.vue'
+import WordSheet from './components/WordSheet.vue'
 import { glossaryDraft } from './composables/useGlossaryAdmin'
 import { useTranslate } from './composables/useTranslate'
 import { pushLayer, goBack } from './composables/useBackNavigation'
@@ -163,6 +164,7 @@ function back() {
     />
 
     <TabBar v-if="showTabs" :current="currentView" @select="switchTab" />
+    <WordSheet />
     <ShowOverlay />
   </div>
 </template>

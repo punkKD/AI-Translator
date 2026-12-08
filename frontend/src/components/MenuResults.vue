@@ -5,6 +5,7 @@ import { labelFor, flagImageUrl } from '../constants/languages'
 import { foodTypeInfo } from '../constants/foodTypes'
 import { CURRENCIES, formatMoney, getRate } from '../lib/currency'
 import { showText } from '../composables/useShow'
+import TappableText from './TappableText.vue'
 
 const props = defineProps({
   // The whole useImageTranslate() composable, same pattern as how views
@@ -298,8 +299,8 @@ function showOrderToStaff() {
               {{ dish.translated_name }}
               <span v-if="dish.translation_failed" class="failed-badge" title="Translation unavailable right now">⚠</span>
             </p>
-            <p class="dish-original">{{ dish.original_name }}</p>
-            <p v-if="dish.description" class="dish-description">{{ dish.description }}</p>
+            <p class="dish-original"><TappableText :text="dish.original_name" :lang="img.detectedLang.value || 'auto'" inline /></p>
+            <p v-if="dish.description" class="dish-description"><TappableText :text="dish.description" :lang="img.detectedLang.value || 'auto'" inline /></p>
             <span v-if="dish.dietary_tag" class="dietary-tag">{{ dish.dietary_tag }}</span>
           </div>
 

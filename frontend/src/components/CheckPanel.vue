@@ -7,6 +7,7 @@ import { diffChars } from '../lib/diff'
 import { canSpeak, speak } from '../lib/speech'
 import { showText } from '../composables/useShow'
 import { usePhrasebook } from '../composables/usePhrasebook'
+import TappableText from './TappableText.vue'
 
 /**
  * Check my sentence: you write it yourself in the local language; get
@@ -177,7 +178,7 @@ const saved = computed(() => entry.value && phrasebook.isSaved(entry.value))
               <span v-else-if="part.type === 'same'">{{ part.text }}</span>
             </template>
           </template>
-          <template v-else>{{ result.corrected }}</template>
+          <TappableText v-else :text="result.corrected" :lang="result.lang" :context="t.context.value" inline />
         </p>
         <p v-if="changed" class="you-wrote">
           <span class="you-wrote-label">You wrote</span>
@@ -225,7 +226,7 @@ const saved = computed(() => entry.value && phrasebook.isSaved(entry.value))
         <ul>
           <li v-for="(a, i) in result.alternatives" :key="i" class="alt">
             <div class="alt-text">
-              <p class="alt-sentence">{{ a.text }}</p>
+              <p class="alt-sentence"><TappableText :text="a.text" :lang="result.lang" :context="t.context.value" inline /></p>
               <p class="change-why">{{ a.note }}</p>
             </div>
             <button v-if="canSpeak()" class="mini" @click="speak(a.text, result.lang)" aria-label="Listen">
