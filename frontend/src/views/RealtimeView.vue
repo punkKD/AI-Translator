@@ -3,6 +3,7 @@ import TappableText from '../components/TappableText.vue'
 import { ref, watch, onUnmounted, nextTick } from 'vue'
 import LanguageBar from '../components/LanguageBar.vue'
 import SettingSelect from '../components/SettingSelect.vue'
+import { useTravelMode } from '../composables/useTravelMode'
 import { useRealtimeStream } from '../composables/useRealtimeStream'
 import { labelFor } from '../constants/languages'
 
@@ -11,6 +12,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['back', 'open-history'])
+const { travel } = useTravelMode()
 
 const rt = useRealtimeStream()
 const speakAloud = ref(false)
@@ -108,7 +110,7 @@ onUnmounted(() => {
         @swap="t.swapLanguages"
       />
 
-      <SettingSelect v-model="t.context.value" />
+      <SettingSelect v-if="!travel" v-model="t.context.value" />
     </div>
 
     <div class="stage" ref="scrollEl">

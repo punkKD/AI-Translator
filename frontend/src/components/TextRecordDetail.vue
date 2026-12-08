@@ -3,6 +3,9 @@ import { ref, onMounted } from 'vue'
 import { labelFor } from '../constants/languages'
 import { useDeviceId } from '../composables/useDeviceId'
 import VerifyBar from './VerifyBar.vue'
+import { useTravelMode } from '../composables/useTravelMode'
+
+const { travel } = useTravelMode()
 
 const deviceId = useDeviceId()
 const props = defineProps({
@@ -133,6 +136,7 @@ onMounted(load)
       </div>
 
       <VerifyBar
+        v-if="!travel"
         :record-id="recordId"
         :text="record.translated_text"
         :verified="Boolean(record.verified)"

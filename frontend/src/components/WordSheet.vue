@@ -4,6 +4,7 @@ import { openedWord, closeWord } from '../composables/useWordSheet'
 import { useBackLayer } from '../composables/useBackNavigation'
 import { useWordList } from '../composables/useWordList'
 import { glossaryDraft } from '../composables/useGlossaryAdmin'
+import { useTravelMode } from '../composables/useTravelMode'
 import { lookupWord, homeLang } from '../lib/lookupWord'
 import { canRomanize, romanize } from '../lib/romanize'
 import { canSpeak, speak } from '../lib/speech'
@@ -19,6 +20,7 @@ const loading = ref(false)
 const failed = ref('')
 const readings = ref({ word: '', lemma: '' })
 const list = useWordList()
+const { travel } = useTravelMode()
 
 useBackLayer(() => openedWord.value, closeWord)
 
@@ -120,7 +122,7 @@ function editInGlossary() {
           <p class="meaning">{{ w.entry.term }} → {{ w.entry.translation }}</p>
           <p class="meta">From your {{ w.entry.scope === 'private' ? 'private' : 'public' }} glossary</p>
           <div class="actions">
-            <button v-if="w.entry.id" class="act" @click="editInGlossary">Edit in glossary</button>
+            <button v-if="w.entry.id && !travel" class="act" @click="editInGlossary">Edit in glossary</button>
           </div>
         </template>
 
@@ -171,7 +173,7 @@ function editInGlossary() {
             <button v-if="result" class="act primary" :class="{ on: kept }" @click="list.toggle(keepEntry)">
               {{ kept ? '★ In my words' : '☆ Keep in my words' }}
             </button>
-            <button v-if="w.sourceLang && !loading" class="act" @click="addToGlossary">+ Glossary</button>
+            <button v-if="w.sourceLang && !loading && !travel" class="act" @click="addToGlossary">+ Glossary</button>
             <span class="lang-note">{{ labelFor(lang) }} → {{ labelFor(explainLang) }}</span>
           </div>
         </template>

@@ -18,10 +18,12 @@ import WordSheet from './components/WordSheet.vue'
 import { glossaryDraft } from './composables/useGlossaryAdmin'
 import { useTranslate } from './composables/useTranslate'
 import { pushLayer, goBack } from './composables/useBackNavigation'
+import { pinGeneral } from './composables/useTravelMode'
 
 // One shared translate state instance, passed into whichever view is active.
 // This keeps the selected languages consistent as you move between screens.
 const t = useTranslate()
+pinGeneral(t.context) // travel mode: always the General setting
 
 // Screens visited, oldest first. Each screen opened on top of Home is a
 // back-navigation layer, so the device Back button returns to the

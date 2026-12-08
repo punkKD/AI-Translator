@@ -5,6 +5,7 @@ import TranslateInput from '../components/TranslateInput.vue'
 import OutputCard from '../components/OutputCard.vue'
 import VerifyBar from '../components/VerifyBar.vue'
 import SettingSelect from '../components/SettingSelect.vue'
+import { useTravelMode } from '../composables/useTravelMode'
 import FormalitySelect from '../components/FormalitySelect.vue'
 import ResultTools from '../components/ResultTools.vue'
 import CheckPanel from '../components/CheckPanel.vue'
@@ -20,6 +21,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['back', 'navigate', 'open-history'])
+const { travel } = useTravelMode()
 
 // Mic dictates straight into the text box in this view -- it does not
 // navigate to the realtime interpreter.
@@ -158,7 +160,7 @@ function savedWhen(at) {
       <!-- Editing: settings + full input -->
       <template v-if="!resultFirst">
         <div class="settings-row">
-          <SettingSelect v-model="t.context.value" />
+          <SettingSelect v-if="!travel" v-model="t.context.value" />
           <FormalitySelect v-model="t.formality.value" />
         </div>
 
@@ -230,7 +232,7 @@ function savedWhen(at) {
           </span>
         </button>
 
-        <p v-if="t.examplesUsed.value && !t.isLoading.value" class="examples-note">
+        <p v-if="t.examplesUsed.value && !t.isLoading.value && !travel" class="examples-note">
           Guided by {{ t.examplesUsed.value }} similar past translation{{ t.examplesUsed.value > 1 ? 's' : '' }}
         </p>
 
@@ -239,7 +241,7 @@ function savedWhen(at) {
         </p>
 
         <VerifyBar
-          v-if="t.translatedText.value && !t.isLoading.value && !t.fromDevice.value"
+          v-if="t.translatedText.value && !t.isLoading.value && !t.fromDevice.value && !travel"
           :record-id="t.recordId.value"
           :text="t.translatedText.value"
           :verified="t.verified.value"

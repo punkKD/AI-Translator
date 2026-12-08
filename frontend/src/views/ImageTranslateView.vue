@@ -8,10 +8,13 @@ import SettingSelect from '../components/SettingSelect.vue'
 import PhotoOverlay from '../components/PhotoOverlay.vue'
 import ResultTools from '../components/ResultTools.vue'
 import TappableText from '../components/TappableText.vue'
+import { useTravelMode, pinGeneral } from '../composables/useTravelMode'
 
 const emit = defineEmits(['back', 'navigate'])
 
 const img = useImageTranslate()
+const { travel } = useTravelMode()
+pinGeneral(img.context)
 const cameraInput = ref(null)
 const libraryInput = ref(null)
 // Device Back steps out of a scan: from translated regions back to the
@@ -188,7 +191,7 @@ const regionResultsBySection = computed(() => {
             >{{ k.label }}</button>
           </div>
         </div>
-        <label class="field">
+        <label v-if="!travel" class="field">
           <span class="field-label">Setting</span>
           <SettingSelect v-model="img.context.value" />
         </label>

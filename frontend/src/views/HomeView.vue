@@ -4,6 +4,7 @@ import FeatureCard from '../components/FeatureCard.vue'
 import { shortFor } from '../constants/languages'
 import { useInstallPrompt } from '../composables/useInstallPrompt'
 import { useTheme } from '../composables/useTheme'
+import { useTravelMode } from '../composables/useTravelMode'
 
 const props = defineProps({
   sourceLang: { type: String, required: true },
@@ -16,6 +17,7 @@ const quickText = ref('')
 const install = useInstallPrompt()
 const iosDismissed = ref(false)
 const { theme, toggle: toggleTheme } = useTheme()
+const { travel, toggle: toggleTravel } = useTravelMode()
 
 function openText() {
   emit('navigate', 'text', quickText.value)
@@ -26,7 +28,21 @@ function openText() {
 <template>
   <div class="home">
     <header class="top">
-      <button class="icon-btn" @click="emit('navigate', 'glossary')" aria-label="Glossary">
+      <!-- Travel mode: hides the glossary-building tools (setting, Verify,
+           glossary) for a plain tourist translator. -->
+      <button
+        class="travel-pill"
+        :class="{ on: travel }"
+        :aria-pressed="travel"
+        @click="toggleTravel"
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="7" width="16" height="13" rx="2" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M9 11v5M15 11v5" />
+        </svg>
+        Travel mode{{ travel ? ' on' : '' }}
+      </button>
+      <span class="top-gap"></span>
+      <button v-if="!travel" class="icon-btn" @click="emit('navigate', 'glossary')" aria-label="Glossary">
         <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
           <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5zM9 7h7M9 11h5" />
@@ -164,9 +180,34 @@ function openText() {
 
 .top {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 14px;
   padding: 4px 0 10px;
+}
+
+.top-gap {
+  flex: 1;
+}
+
+.travel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--pill);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.travel-pill.on {
+  border-color: var(--accent);
+  background: var(--accent-glow);
+  color: var(--accent);
 }
 
 .icon-btn {
