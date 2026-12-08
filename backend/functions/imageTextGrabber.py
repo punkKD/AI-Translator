@@ -44,6 +44,7 @@ Respond with this exact JSON shape:
   "category": "<one of the categories above>",
   "confidence": <float 0.0-1.0, your genuine confidence in this classification>,
   "visible_name": "<any restaurant, shop, or landmark name visible in the image, exactly as written -- empty string if none>",
+  "country": "<the country this photo was most likely taken in, judged from what is visible (language and script, currency, addresses, phone numbers, brands) -- English country name, empty string if you can't tell>",
   "dishes": [
     {{"original_name": "<exact text as printed>", "price": "<numeric price as printed, or empty string>", "currency": "<ISO 4217 code (e.g. JPY, KRW, CNY) if you can tell which currency it is, otherwise the symbol exactly as printed, or empty string>", "description": "<any description text, or empty string>", "section": "<menu section if visible, e.g. Appetizers, or empty string>", "dietary_tag": "<one short tag if clearly determinable from the menu text itself, e.g. Vegan, Vegetarian, Contains pork, Contains shellfish, Gluten-free -- empty string if not stated or not clearly inferable. Never guess at an allergen that isn't actually indicated.>"}}
   ],
@@ -136,6 +137,7 @@ def _parse_structured_response(raw_text: str) -> dict:
         "category": category,
         "confidence": float(data.get("confidence", 0.0) or 0.0),
         "visible_name": data.get("visible_name", "") or "",
+        "country": str(data.get("country", "") or "").strip(),
         "dishes": data.get("dishes", []) or [],
         "extracted_text": data.get("extracted_text", "") or "",
     }
@@ -146,6 +148,7 @@ def _fallback_result(raw_text: str) -> dict:
         "category": "general",
         "confidence": 0.0,
         "visible_name": "",
+        "country": "",
         "dishes": [],
         "extracted_text": raw_text.strip(),
     }

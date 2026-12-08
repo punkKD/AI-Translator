@@ -165,6 +165,10 @@ class DishResult(BaseModel):
     price: str
     currency: str
     converted_price: Optional[float] = None
+    # Machine-readable price, so the phone can convert to whatever home
+    # currency is picked without another scan: "9,000" + "원" -> 9000, KRW.
+    amount: Optional[float] = None
+    currency_code: Optional[str] = None
     description: str
     section: str
     # Normalized meal-course category (Starters/Soups/.../Mains, etc.) --
@@ -212,6 +216,9 @@ class ImageTranslateResponse(BaseModel):
     show_not_found_tooltip: bool = False
     extracted_text: str = ""
     translated_text: str = ""
+    # Where the photo was most likely taken, as judged by the vision model
+    # from what's visible -- or the country the user gave, if any.
+    country: str = ""
 
 
 @app.post("/translate/text", response_model=TextTranslateResponse)
@@ -403,6 +410,10 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
         )
 
         source_lang = "unknown"
+        # The user no longer has to type the country: the vision model
+        # judges it from the photo (GPS, when allowed, narrows the place
+        # search further).
+        country = req.country.strip() or result.get("country", "")
         dishes_out: list[DishResult] = []
         place_out: Optional[PlaceResult] = None
         show_tooltip = False
@@ -502,16 +513,15 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
                         )
 
                 converted_price = None
-                price_str = dish.get("price", "").strip()
-                currency_str = dish.get("currency", "").strip()
-                if req.home_currency and price_str:
-                    # The menu prints "¥" / "원" / "1,200"; conversion needs an
-                    # ISO code and a number. Anything that can't be resolved
-                    # confidently is left unconverted, never guessed.
-                    amount = enrichment.parse_price(price_str)
-                    iso = enrichment.normalize_currency(currency_str or price_str, source_lang)
-                    if amount is not None and iso:
-                        converted_price = enrichment.convert_currency(amount, iso, req.home_currency)
+                price_str = str(dish.get("price", "") or "").strip()
+                currency_str = str(dish.get("currency", "") or "").strip()
+                # The menu prints "¥" / "원" / "1,200"; conversion needs an
+                # ISO code and a number. Anything that can't be resolved
+                # confidently is left unconverted, never guessed.
+                amount = enrichment.parse_price(price_str) if price_str else None
+                iso = enrichment.normalize_currency(currency_str or price_str, source_lang) if price_str else None
+                if req.home_currency and amount is not None and iso:
+                    converted_price = enrichment.convert_currency(amount, iso, req.home_currency)
 
                 dishes_out.append(DishResult(
                     original_name=original_name,
@@ -519,6 +529,8 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
                     price=price_str,
                     currency=currency_str,
                     converted_price=converted_price,
+                    amount=amount,
+                    currency_code=iso,
                     description=dish.get("description", ""),
                     section=dish.get("section", ""),
                     course=course,
@@ -539,12 +551,12 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
             # 90%-confidence threshold decides whether to TRUST/SHOW the
             # result versus fall back to the tooltip, not whether to try
             # at all -- see the docstring note in the response model.
-            cached_place = get_cached_place(result["visible_name"], req.country)
+            cached_place = get_cached_place(result["visible_name"], country)
             match = cached_place or enrichment.find_place(
-                result["visible_name"], req.country, req.latitude, req.longitude
+                result["visible_name"], country, req.latitude, req.longitude
             )
             if match and not cached_place:
-                cache_place(result["visible_name"], req.country, **{
+                cache_place(result["visible_name"], country, **{
                     k: v for k, v in match.items() if k in ("matched_name", "matched_address", "place_id", "place_type")
                 })
 
@@ -598,6 +610,7 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
         show_not_found_tooltip=show_tooltip,
         extracted_text=result["extracted_text"],
         translated_text=translated_text,
+        country=country,
     )
 
 
@@ -668,6 +681,26 @@ def clear_dish_history() -> ClearDishHistoryResponse:
     """
     count = clear_dish_cache()
     return ClearDishHistoryResponse(cleared_count=count)
+
+
+class CurrencyRateResponse(BaseModel):
+    from_currency: str
+    to_currency: str
+    rate: Optional[float] = None
+
+
+@app.get("/currency-rate", response_model=CurrencyRateResponse)
+def currency_rate(from_currency: str, to_currency: str) -> CurrencyRateResponse:
+    """Exchange rate for converting menu prices on the phone, so changing
+    the home currency updates every price without rescanning. Cached for
+    an hour server-side (enrichment._get_rate); rate is null when the
+    lookup fails or either code is unknown."""
+    src, dst = from_currency.strip().upper(), to_currency.strip().upper()
+    valid = lambda c: len(c) == 3 and c.isascii() and c.isalpha()  # noqa: E731
+    rate = None
+    if valid(src) and valid(dst):
+        rate = 1.0 if src == dst else enrichment._get_rate(src, dst)
+    return CurrencyRateResponse(from_currency=src, to_currency=dst, rate=rate)
 
 
 class DetectRegionsRequest(BaseModel):

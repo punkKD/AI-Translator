@@ -1,5 +1,6 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useDeviceId } from './useDeviceId'
+import { loadHomeCurrency, saveHomeCurrency } from '../lib/currency'
 
 /**
  * Manages the image-translate flow: capturing/selecting a photo, sending
@@ -66,8 +67,14 @@ export function useImageTranslate() {
   // other views. Typing a custom value here is how a glossary entry
   // scoped to that context gets applied to image-scanned content.
   const context = ref('General')
+  // Where the photo was taken: judged by the vision model from the photo
+  // itself (script, currency, addresses), not typed in.
   const country = ref('')
-  const homeCurrency = ref('')
+  // Menu prices are converted on the phone (lib/currency.js), so changing
+  // this updates every price without a rescan. Defaults to the phone's
+  // region; '' turns conversion off.
+  const homeCurrency = ref(loadHomeCurrency())
+  watch(homeCurrency, saveHomeCurrency)
 
   const previewUrl = ref('')
   const isLoading = ref(false)
@@ -116,6 +123,7 @@ export function useImageTranslate() {
     category.value = ''
     confidence.value = 0
     detectedLang.value = ''
+    // country is kept like dishes: it labels the menu still showing.
     // dishes and scannedMenuCount are NOT cleared here -- reset() runs at
     // the start of every scan, before the replace-vs-accumulate decision
     // in the scan-success handler below gets to run. Clearing them here
@@ -191,6 +199,8 @@ export function useImageTranslate() {
         translated_name: dish.translated_name,
         price: dish.price,
         currency: dish.currency,
+        amount: dish.amount ?? null,
+        currency_code: dish.currency_code ?? null,
         quantity: 1,
       })
     }
@@ -413,14 +423,14 @@ export function useImageTranslate() {
         body: JSON.stringify({
           image_base64: imageBase64,
           image_context: imageTypeHint.value,
-          image_location: country.value || 'Unknown',
+          image_location: 'Unknown',
           image_purpose: 'General',
           target_lang: targetLang.value,
           context: context.value,
-          country: country.value,
+          country: '',
           latitude: location?.latitude ?? null,
           longitude: location?.longitude ?? null,
-          home_currency: homeCurrency.value || null,
+          home_currency: null, // converted on the phone instead
           device_id: deviceId,
         }),
       })
@@ -434,6 +444,7 @@ export function useImageTranslate() {
       category.value = data.category
       confidence.value = data.confidence
       detectedLang.value = data.detected_lang ?? ''
+      country.value = data.country ?? ''
       if (data.category === 'menu' && data.dishes?.length) {
         // Default is REPLACE, not accumulate -- scanning a new photo
         // usually means a different menu, not another page of the same

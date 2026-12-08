@@ -9,6 +9,8 @@ const props = defineProps({
   isLoading: { type: Boolean, default: false },
   // Smaller, muted styling — used for the translator's notes card.
   muted: { type: Boolean, default: false },
+  // Bigger type for the translation when it leads the screen.
+  large: { type: Boolean, default: false },
   // Set `lang` to make words tappable (meaning shown in lookupLang);
   // `terms` are glossary rules to underline.
   lang: { type: String, default: '' },
@@ -32,7 +34,7 @@ async function copy() {
 </script>
 
 <template>
-  <section class="output-card" :class="{ muted }">
+  <section class="output-card" :class="{ muted, large }">
     <header v-if="label" class="card-label">{{ label }}</header>
 
     <div v-if="isLoading" class="loading" role="status" aria-label="Translating">
@@ -84,6 +86,23 @@ async function copy() {
   margin: 0;
   padding-right: 52px;
   white-space: pre-wrap;
+}
+
+.large {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-glow);
+  padding: 18px 20px 20px;
+  min-height: 120px;
+}
+
+.large :deep(.output-text) {
+  font-size: 23px;
+  line-height: 1.45;
+  font-weight: 500;
+}
+
+.large .card-label {
+  color: var(--accent);
 }
 
 .muted .output-text {

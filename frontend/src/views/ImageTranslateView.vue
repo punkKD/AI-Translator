@@ -66,6 +66,17 @@ function onPreviewImgLoad(event) {
   img.naturalImageSize.value = { width: event.target.naturalWidth, height: event.target.naturalHeight }
 }
 
+// "What are you scanning?" -- a hint for the AI; Auto lets it decide.
+const KINDS = [
+  { value: 'General', label: 'Auto' },
+  { value: 'menu', label: 'Menu' },
+  { value: 'sign', label: 'Sign' },
+  { value: 'restaurant', label: 'Shop front' },
+  { value: 'landmark', label: 'Landmark' },
+  { value: 'product', label: 'Product' },
+  { value: 'document', label: 'Document' },
+]
+
 const categoryLabel = computed(() => {
   const labels = {
     menu: 'Menu', restaurant: 'Restaurant', landmark: 'Landmark', sign: 'Sign',
@@ -114,40 +125,6 @@ const regionResultsBySection = computed(() => {
     </header>
 
     <div class="scroll">
-      <!-- Settings, shown before a scan and collapsed-away after -->
-      <div v-if="!img.previewUrl.value" class="settings">
-        <label class="field">
-          <span class="field-label">Translate to</span>
-          <select v-model="img.targetLang.value">
-            <option v-for="lang in TARGET_LANGUAGES" :key="lang.code" :value="lang.code">{{ lang.label }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">What are you scanning? (optional)</span>
-          <select v-model="img.imageTypeHint.value">
-            <option value="General">Auto-detect</option>
-            <option value="menu">Menu</option>
-            <option value="restaurant">Restaurant / storefront</option>
-            <option value="landmark">Landmark</option>
-            <option value="sign">Sign</option>
-            <option value="product">Product / label</option>
-            <option value="document">Document</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">Setting</span>
-          <SettingSelect v-model="img.context.value" />
-        </label>
-        <label class="field">
-          <span class="field-label">Country (optional, helps find places)</span>
-          <input v-model="img.country.value" type="text" placeholder="e.g. Japan" />
-        </label>
-        <label class="field">
-          <span class="field-label">Home currency (optional, converts menu prices)</span>
-          <input v-model="img.homeCurrency.value" type="text" placeholder="e.g. USD" maxlength="3" />
-        </label>
-      </div>
-
       <!-- Two SEPARATE inputs, not one: "capture" forces camera-only on
            many mobile browsers, so a single input with it set can't also
            be used to pick an existing photo. Explicit buttons instead of
@@ -184,6 +161,37 @@ const regionResultsBySection = computed(() => {
           </svg>
           <span>Choose existing photo</span>
         </button>
+      </div>
+
+      <!-- Options. Country and currency aren't asked: the photo's own
+           script, prices and addresses tell the AI where it was taken,
+           and prices convert into the phone's home currency. -->
+      <div v-if="!img.previewUrl.value" class="options">
+        <label class="field">
+          <span class="field-label">Translate to</span>
+          <select v-model="img.targetLang.value">
+            <option v-for="lang in TARGET_LANGUAGES" :key="lang.code" :value="lang.code">{{ lang.label }}</option>
+          </select>
+        </label>
+        <div class="field">
+          <span class="field-label">What is it?</span>
+          <div class="kind-chips" role="radiogroup" aria-label="What are you scanning">
+            <button
+              v-for="k in KINDS"
+              :key="k.value"
+              class="chip"
+              :class="{ on: img.imageTypeHint.value === k.value }"
+              role="radio"
+              :aria-checked="img.imageTypeHint.value === k.value"
+              @click="img.imageTypeHint.value = k.value"
+            >{{ k.label }}</button>
+          </div>
+        </div>
+        <label class="field">
+          <span class="field-label">Setting</span>
+          <SettingSelect v-model="img.context.value" />
+        </label>
+        <p class="options-note">Where it was taken and the menu's currency are worked out from the photo.</p>
       </div>
 
       <template v-else>
@@ -225,7 +233,13 @@ const regionResultsBySection = computed(() => {
         </div>
 
         <div v-show="!overlayReady" class="preview-wrap">
-          <img :src="img.previewUrl.value" alt="" class="preview" @load="onPreviewImgLoad" />
+          <img
+            :src="img.previewUrl.value"
+            alt=""
+            class="preview"
+            :class="{ compact: img.category.value === 'menu' && img.dishes.value.length && !img.isLoading.value }"
+            @load="onPreviewImgLoad"
+          />
           <svg
             v-if="img.awaitingRegionChoice.value && img.naturalImageSize.value.width"
             class="region-overlay"
@@ -322,7 +336,7 @@ const regionResultsBySection = computed(() => {
         </Teleport>
 
         <template v-if="!img.isLoading.value && !img.errorMessage.value && img.category.value && !img.regionResults.value.length">
-          <p class="category-badge">{{ categoryLabel }} · {{ Math.round(img.confidence.value * 100) }}% confident</p>
+          <p v-if="img.category.value !== 'menu'" class="category-badge">{{ categoryLabel }} · {{ Math.round(img.confidence.value * 100) }}% confident</p>
 
           <!-- Restaurant/landmark: matched place, or the "not found" tooltip -->
           <template v-if="img.category.value === 'restaurant' || img.category.value === 'landmark'">
@@ -397,10 +411,41 @@ const regionResultsBySection = computed(() => {
   padding: 8px 20px 32px;
 }
 
-.settings {
+.options {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.kind-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  background: var(--pill);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.chip.on {
+  background: var(--accent-glow);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.options-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-placeholder);
 }
 
 .field {
@@ -466,6 +511,12 @@ const regionResultsBySection = computed(() => {
   object-fit: contain;
   background: var(--pill);
   display: block;
+  transition: max-height 0.25s ease;
+}
+
+/* Once a menu is read, the dishes matter more than the photo. */
+.preview.compact {
+  max-height: 140px;
 }
 
 .region-overlay {

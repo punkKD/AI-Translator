@@ -16,12 +16,14 @@ useBackLayer(() => shown.value, closeShow)
 const fontSize = computed(() => {
   const text = shown.value?.text || ''
   const byLength = Math.floor(560 / Math.sqrt(text.length + 7))
-  // The longest word must still fit on one line (~0.62em per Latin
-  // letter), or it gets broken mid-word. CJK wraps between characters
-  // anyway, so only space-separated words count.
+  // The longest word must still fit on one line, or it gets broken
+  // mid-word: ~0.62em per Latin letter, ~1em per Korean/CJK character.
+  // Korean words don't break (keep-all), and "dish × 2" is joined with
+  // non-breaking spaces on purpose, so measure in em, not characters.
   const width = Math.min(window.innerWidth, 480) - 56
-  const longestWord = Math.max(1, ...text.split(/\s+/).map((w) => w.length))
-  const byWord = Math.floor(width / (0.62 * longestWord))
+  const ems = (w) => [...w].reduce((n, ch) => n + (/[ᄀ-ᇿ⺀-鿿가-힯＀-￯]/.test(ch) ? 1 : 0.62), 0)
+  const longestWord = Math.max(1, ...text.split(/[ \t\n]+/).map(ems))
+  const byWord = Math.floor(width / longestWord)
   return `${Math.max(24, Math.min(88, byLength, byWord))}px`
 })
 

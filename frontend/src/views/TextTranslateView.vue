@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import LanguageBar from '../components/LanguageBar.vue'
 import TranslateInput from '../components/TranslateInput.vue'
 import OutputCard from '../components/OutputCard.vue'
@@ -28,18 +28,49 @@ const alternateLangs = computed(() =>
   props.t.detectedLangCandidates.value.slice(1).filter((c) => c.confidence >= 0.03),
 )
 
+// Result first: once something is translated, the translation takes the
+// top of the screen and what you typed shrinks to a strip under it --
+// tap the strip to edit, or "New" to start over. Editing brings the full
+// input (and its settings) back.
+const editing = ref(!props.t.translatedText.value)
+const inputWrap = ref(null)
+const resultFirst = computed(() => !editing.value && (props.t.translatedText.value || props.t.isLoading.value))
+
 onMounted(() => {
   if (props.initialText) {
     props.t.sourceText.value = props.initialText
+    editing.value = true
   }
 })
 
 async function runTranslate() {
-  await props.t.translate()
-  // Every translation is already logged server-side (storage.py), which is
-  // what the History page reads from -- no separate local bookkeeping
-  // needed here anymore.
+  // Every translation is logged server-side (storage.py) for History.
+  if (!props.t.sourceText.value.trim()) return props.t.translate() // shows the hint
+  editing.value = false
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+  const ok = await props.t.translate()
+  if (!ok) editing.value = true // keep the text in front of you to fix or retry
 }
+
+async function edit({ clear = false } = {}) {
+  if (clear) props.t.reset()
+  editing.value = true
+  await nextTick()
+  const box = inputWrap.value?.querySelector('textarea')
+  if (box) {
+    box.focus()
+    box.setSelectionRange(box.value.length, box.value.length)
+  }
+}
+
+// Changing the target language while looking at a result re-translates
+// straight away -- no need to go back into the editor for it.
+watch(
+  () => props.t.targetLang.value,
+  () => {
+    if (!editing.value && props.t.sourceText.value.trim() && !props.t.isLoading.value) runTranslate()
+  },
+)
 </script>
 
 <template>
@@ -69,79 +100,102 @@ async function runTranslate() {
         @swap="t.swapLanguages"
       />
 
-      <div class="settings-row">
-        <SettingSelect v-model="t.context.value" />
-        <FormalitySelect v-model="t.formality.value" />
-      </div>
+      <!-- Editing: settings + full input -->
+      <template v-if="!resultFirst">
+        <div class="settings-row">
+          <SettingSelect v-model="t.context.value" />
+          <FormalitySelect v-model="t.formality.value" />
+        </div>
 
-      <TranslateInput
-        v-model="t.sourceText.value"
-        :is-recording="dictation.isRecording.value"
-        :is-connecting="dictation.isConnecting.value"
-        :is-transcribing="dictation.isTranscribing.value"
-        @mic="dictation.toggle"
-      />
+        <div ref="inputWrap">
+          <TranslateInput
+            v-model="t.sourceText.value"
+            :is-recording="dictation.isRecording.value"
+            :is-connecting="dictation.isConnecting.value"
+            :is-transcribing="dictation.isTranscribing.value"
+            @mic="dictation.toggle"
+          />
+        </div>
 
-      <p v-if="dictation.errorMessage.value" class="error" role="alert">
-        {{ dictation.errorMessage.value }}
-      </p>
+        <p v-if="dictation.errorMessage.value" class="error" role="alert">
+          {{ dictation.errorMessage.value }}
+        </p>
+      </template>
 
-      <OutputCard
-        label="Translation"
-        :text="t.translatedText.value"
-        :is-loading="t.isLoading.value"
-        placeholder="Translation appears here"
-        :lang="t.targetLang.value"
-        :lookup-lang="t.resultSourceLang.value"
-        :terms="t.glossaryTerms.value"
-        :context="t.context.value"
-      />
+      <!-- Result first: the translation leads, the source follows -->
+      <template v-else>
+        <div class="result-hero">
+          <OutputCard
+            :label="labelFor(t.targetLang.value)"
+            :text="t.translatedText.value"
+            :is-loading="t.isLoading.value"
+            placeholder="Translation appears here"
+            :lang="t.targetLang.value"
+            :lookup-lang="t.resultSourceLang.value"
+            :terms="t.glossaryTerms.value"
+            :context="t.context.value"
+            large
+          />
+        </div>
 
-      <p v-if="t.examplesUsed.value && !t.isLoading.value" class="examples-note">
-        Guided by {{ t.examplesUsed.value }} similar past translation{{ t.examplesUsed.value > 1 ? 's' : '' }}
-      </p>
+        <ResultTools
+          v-if="t.translatedText.value && !t.isLoading.value && t.resultSourceLang.value"
+          :source="t.sourceText.value"
+          :translated="t.translatedText.value"
+          :source-lang="t.resultSourceLang.value"
+          :target-lang="t.targetLang.value"
+          :context="t.context.value"
+        />
 
-      <ResultTools
-        v-if="t.translatedText.value && !t.isLoading.value && t.resultSourceLang.value"
-        :source="t.sourceText.value"
-        :translated="t.translatedText.value"
-        :source-lang="t.resultSourceLang.value"
-        :target-lang="t.targetLang.value"
-        :context="t.context.value"
-      />
-
-      <VerifyBar
-        v-if="t.translatedText.value && !t.isLoading.value"
-        :record-id="t.recordId.value"
-        :text="t.translatedText.value"
-        :verified="t.verified.value"
-        :from-memory="t.fromMemory.value"
-        :from-glossary="t.fromGlossary.value"
-        :from-verified-memory="t.fromVerifiedMemory.value"
-        @updated="t.applyRecordUpdate"
-      />
-
-      <OutputCard
-        v-if="t.translatorNotes.value || t.isLoading.value"
-        label="Translator's notes"
-        :text="t.translatorNotes.value"
-        :is-loading="t.isLoading.value"
-        placeholder="Notes appear here"
-        muted
-      />
-
-      <p v-if="t.detectedLang.value" class="detected">
-        Detected: {{ labelFor(t.detectedLang.value) }}
-        <span v-if="t.detectedLangCandidates.value[0]" class="detected-pct">
-          ({{ Math.round(t.detectedLangCandidates.value[0].confidence * 100) }}%)
-        </span>
-        <span v-if="alternateLangs.length" class="detected-alt">
-          · also considered:
-          <span v-for="(c, i) in alternateLangs" :key="c.lang">
-            {{ labelFor(c.lang) }} ({{ Math.round(c.confidence * 100) }}%){{ i < alternateLangs.length - 1 ? ',' : '' }}
+        <button class="source-strip" @click="edit()" aria-label="Edit the original text">
+          <span class="source-meta">
+            {{ labelFor(t.resultSourceLang.value) || 'Original' }}
+            <span v-if="t.context.value !== 'General'" class="source-setting">· {{ t.context.value }}</span>
+            <span v-if="t.formality.value !== 'auto'" class="source-setting">· {{ t.formality.value }}</span>
           </span>
-        </span>
-      </p>
+          <span class="source-text">{{ t.sourceText.value }}</span>
+          <span class="source-edit" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" />
+            </svg>
+          </span>
+        </button>
+
+        <p v-if="t.examplesUsed.value && !t.isLoading.value" class="examples-note">
+          Guided by {{ t.examplesUsed.value }} similar past translation{{ t.examplesUsed.value > 1 ? 's' : '' }}
+        </p>
+
+        <VerifyBar
+          v-if="t.translatedText.value && !t.isLoading.value"
+          :record-id="t.recordId.value"
+          :text="t.translatedText.value"
+          :verified="t.verified.value"
+          :from-memory="t.fromMemory.value"
+          :from-glossary="t.fromGlossary.value"
+          :from-verified-memory="t.fromVerifiedMemory.value"
+          @updated="t.applyRecordUpdate"
+        />
+
+        <OutputCard
+          v-if="t.translatorNotes.value && !t.isLoading.value"
+          label="Translator's notes"
+          :text="t.translatorNotes.value"
+          muted
+        />
+
+        <p v-if="t.detectedLang.value && !t.isLoading.value" class="detected">
+          Detected: {{ labelFor(t.detectedLang.value) }}
+          <span v-if="t.detectedLangCandidates.value[0]" class="detected-pct">
+            ({{ Math.round(t.detectedLangCandidates.value[0].confidence * 100) }}%)
+          </span>
+          <span v-if="alternateLangs.length" class="detected-alt">
+            · also considered:
+            <span v-for="(c, i) in alternateLangs" :key="c.lang">
+              {{ labelFor(c.lang) }} ({{ Math.round(c.confidence * 100) }}%){{ i < alternateLangs.length - 1 ? ',' : '' }}
+            </span>
+          </span>
+        </p>
+      </template>
 
       <p v-if="t.errorMessage.value" class="error" role="alert">
         {{ t.errorMessage.value }}
@@ -149,9 +203,11 @@ async function runTranslate() {
     </div>
 
     <footer class="footer">
-      <button class="translate-btn" @click="runTranslate" :disabled="t.isLoading.value">
+      <button v-if="!resultFirst" class="translate-btn" @click="runTranslate" :disabled="t.isLoading.value">
         {{ t.isLoading.value ? 'Translating…' : 'Translate' }}
       </button>
+      <!-- Editing the source: tap its strip (pencil) above. -->
+      <button v-else class="translate-btn" @click="edit({ clear: true })" :disabled="t.isLoading.value">New translation</button>
     </footer>
   </div>
 </template>
@@ -252,6 +308,64 @@ async function runTranslate() {
   font-weight: 600;
   font-family: var(--font-display);
   cursor: pointer;
+}
+
+.result-hero {
+  animation: rise 0.28s ease;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+.source-strip {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  width: 100%;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px 14px;
+  color: var(--text);
+  font-family: var(--font-body);
+  cursor: pointer;
+}
+
+.source-meta {
+  grid-column: 1;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.source-setting {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+.source-text {
+  grid-column: 1;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.source-edit {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--text-muted);
 }
 
 .translate-btn:disabled {

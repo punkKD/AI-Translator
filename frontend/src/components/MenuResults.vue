@@ -3,6 +3,8 @@ import { useBackLayer } from '../composables/useBackNavigation'
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { labelFor, flagImageUrl } from '../constants/languages'
 import { foodTypeInfo } from '../constants/foodTypes'
+import { CURRENCIES, formatMoney, getRate } from '../lib/currency'
+import { showText } from '../composables/useShow'
 
 const props = defineProps({
   // The whole useImageTranslate() composable, same pattern as how views
@@ -10,28 +12,13 @@ const props = defineProps({
   img: { type: Object, required: true },
 })
 
-// --- Search: a free-text query plus a 3-way scope (both / source / target) ---
+// --- Search, across the original and translated text alike ---
 const searchQuery = ref('')
-const searchScope = ref('all') // 'all' | 'src' | 'tgt'
 
-const scopeMeta = {
-  all: { label: 'Both', placeholder: 'Search original or translated' },
-  src: { label: 'Original', placeholder: 'Search original text only' },
-  tgt: { label: 'Translated', placeholder: 'Search translated text only' },
-}
-
-function cycleScope() {
-  const order = ['all', 'src', 'tgt']
-  searchScope.value = order[(order.indexOf(searchScope.value) + 1) % 3]
-}
-
-function matchesDish(dish, query, scope) {
+function matchesDish(dish, query) {
   if (!query) return true
-  const src = `${dish.original_name} ${dish.description}`.toLowerCase()
-  const tgt = `${dish.translated_name} ${dish.dietary_tag}`.toLowerCase()
-  if (scope === 'src') return src.includes(query)
-  if (scope === 'tgt') return tgt.includes(query)
-  return src.includes(query) || tgt.includes(query)
+  const text = `${dish.original_name} ${dish.description} ${dish.translated_name} ${dish.dietary_tag}`
+  return text.toLowerCase().includes(query)
 }
 
 // --- Grouping into course sections, in a sensible full-meal order.
@@ -47,11 +34,10 @@ const COURSE_ORDER = ['Appetizer', 'Soup', 'Salad', 'Main Course', 'Alcoholic Dr
 
 const sections = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
-  const scope = searchScope.value
   const groups = new Map()
 
   for (const dish of props.img.dishes.value) {
-    if (!matchesDish(dish, query, scope)) continue
+    if (!matchesDish(dish, query)) continue
     const name = dish.course || 'Others'
     if (!groups.has(name)) groups.set(name, [])
     groups.get(name).push(dish)
@@ -65,12 +51,11 @@ const sections = computed(() => {
     return aRank - bRank
   })
 
-  return names.map((name, i) => ({ id: name, title: name, dishes: groups.get(name), tint: TINTS[i % TINTS.length] }))
+  return names.map((name) => ({ id: name, title: name, dishes: groups.get(name) }))
 })
 
 const noResults = computed(() => props.img.dishes.value.length > 0 && sections.value.length === 0)
 
-const TINTS = ['blue', 'green', 'purple', 'cyan', 'amber', 'rose', 'neutral']
 
 // --- Scrollspy: highlight the pill matching whatever section is currently
 // in view, adapted from a proven reference implementation. The "locked"
@@ -161,14 +146,48 @@ watch(sections, (list) => {
   }
 })
 
-// --- Hero: flag + detected/target language, and an origin label that
-// prefers whatever country the user actually typed in, falling back to
-// the detected source language's representative country when they didn't. ---
-const originLabel = computed(() => props.img.country.value || labelFor(props.img.detectedLang.value) || 'Unknown')
+// --- Header: where (as judged from the photo), languages, dish count ---
+const originLabel = computed(() => props.img.country.value || labelFor(props.img.detectedLang.value) || 'Menu')
 const totalLabel = computed(() => {
   const n = props.img.dishes.value.length
   const menus = props.img.scannedMenuCount.value
-  return `${n} ${n === 1 ? 'dish' : 'dishes'} translated from ${menus} scanned ${menus === 1 ? 'menu' : 'menus'}`
+  return `${n} ${n === 1 ? 'dish' : 'dishes'}${menus > 1 ? ` · ${menus} menus` : ''}`
+})
+
+// --- Prices: as printed, plus roughly what that is at home. Converted
+// here rather than on the server, so changing the home currency updates
+// every price at once without rescanning. ---
+const rates = ref({}) // menu currency code -> rate into home currency
+watch(
+  () => [props.img.homeCurrency.value, [...new Set(props.img.dishes.value.map((d) => d.currency_code).filter(Boolean))].join()],
+  async ([home, codes]) => {
+    const next = {}
+    if (home && codes) {
+      await Promise.all(codes.split(',').map(async (code) => {
+        next[code] = await getRate(code, home)
+      }))
+    }
+    rates.value = next
+  },
+  { immediate: true },
+)
+
+function priceLabel(item, quantity = 1) {
+  if (item.amount != null && item.currency_code) return formatMoney(item.amount * quantity, item.currency_code)
+  if (!item.price) return ''
+  return quantity === 1 ? `${item.currency || ''}${item.price}` : `${item.currency || ''}${(parseFloat(item.price) * quantity).toFixed(2)}`
+}
+
+function homePrice(item, quantity = 1) {
+  const home = props.img.homeCurrency.value
+  const rate = rates.value[item.currency_code]
+  if (!home || item.amount == null || rate == null || item.currency_code === home) return ''
+  return `≈ ${formatMoney(item.amount * quantity * rate, home)}`
+}
+
+const currencyOptions = computed(() => {
+  const home = props.img.homeCurrency.value
+  return home && !CURRENCIES.includes(home) ? [home, ...CURRENCIES] : CURRENCIES
 })
 
 function confirmStartNewSession() {
@@ -190,66 +209,62 @@ const cartTotalItems = computed(() => props.img.cart.value.reduce((sum, item) =>
 const cartTotals = computed(() => {
   const totals = new Map()
   for (const item of props.img.cart.value) {
-    const amount = parseFloat(item.price)
-    if (Number.isNaN(amount)) continue
-    const currency = item.currency || ''
-    totals.set(currency, (totals.get(currency) || 0) + amount * item.quantity)
+    const amount = item.amount ?? parseFloat(item.price)
+    if (amount == null || Number.isNaN(amount)) continue
+    const code = item.currency_code || item.currency || ''
+    totals.set(code, (totals.get(code) || 0) + amount * item.quantity)
   }
-  return [...totals.entries()].map(([currency, total]) => ({ currency, total }))
+  return [...totals.entries()].map(([code, total]) => {
+    const priced = { amount: total, currency_code: /^[A-Z]{3}$/.test(code) ? code : null, price: total.toFixed(2), currency: code }
+    return { code, label: priceLabel(priced), home: homePrice(priced) }
+  })
 })
 
-// "Show original" toggle: for showing the waiter, the menu's OWN
-// language is what actually matters to them, not the translation -- this
-// swaps which name is styled as the prominent one in the cart list.
-const emphasizeOriginal = ref(false)
+// The order, big and in the menu's own language, for the staff.
+function showOrderToStaff() {
+  // Non-breaking spaces keep "× 2" on the same line as its dish.
+  const lines = props.img.cart.value.map((i) => `${i.original_name} × ${i.quantity}`)
+  const mine = props.img.cart.value.map((i) => `${i.translated_name} × ${i.quantity}`)
+  showText(lines.join('\n'), props.img.detectedLang.value, mine.join(' · '))
+}
+
 </script>
 
 <template>
   <div class="menu-results">
-    <!-- Search bar -->
-    <div class="search-row">
-      <label class="search-box">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
-        </svg>
-        <input v-model="searchQuery" type="search" :placeholder="scopeMeta[searchScope].placeholder" />
-      </label>
-      <button class="scope-btn" @click="cycleScope" :aria-label="`Search scope: ${scopeMeta[searchScope].label}`">
-        {{ scopeMeta[searchScope].label }}
-      </button>
-      <button class="cart-btn" @click="cartOpen = true" aria-label="Open order list">
-        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" />
-          <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-        </svg>
-        <span v-if="cartTotalItems" class="cart-badge">{{ cartTotalItems }}</span>
-      </button>
-    </div>
-
-    <!-- Hero: origin flag + language pair -->
-    <div class="hero">
-      <div class="hero-text">
-        <p class="hero-country">{{ originLabel }}</p>
-        <p class="hero-sub">Translating in</p>
-        <div class="hero-langs">
-          <span class="lang-pill src">{{ labelFor(img.detectedLang.value) || 'Detecting…' }}</span>
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M5 12h14M13 6l6 6-6 6" />
-          </svg>
-          <span class="lang-pill tgt">{{ labelFor(img.targetLang.value) }}</span>
-        </div>
-      </div>
+    <!-- Where and what: country judged from the photo, languages, count,
+         and the currency prices are converted into. -->
+    <div class="menu-head">
       <div
-        class="hero-flag"
+        class="flag"
         role="img"
         :aria-label="`Flag: ${originLabel}`"
         :style="flagImageUrl(img.detectedLang.value) ? { backgroundImage: `url(${flagImageUrl(img.detectedLang.value)})` } : {}"
       ></div>
+      <div class="head-text">
+        <p class="head-title">{{ originLabel }} <span class="head-count">· {{ totalLabel }}</span></p>
+        <p class="head-sub">
+          {{ labelFor(img.detectedLang.value) || 'Detecting…' }} → {{ labelFor(img.targetLang.value) }}
+        </p>
+      </div>
+      <label class="currency-pick" title="Show prices converted into">
+        <span class="currency-label">Prices in</span>
+        <select v-model="img.homeCurrency.value" aria-label="Convert prices into">
+          <option value="">As printed</option>
+          <option v-for="c in currencyOptions" :key="c" :value="c">≈ {{ c }}</option>
+        </select>
+      </label>
     </div>
-    <p class="total-label">{{ totalLabel }}</p>
 
-    <!-- Sticky course-category pills, highlighted by scroll position -->
-    <nav v-if="sections.length" class="pill-nav" aria-label="Menu sections">
+    <label class="search-box">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
+      </svg>
+      <input v-model="searchQuery" type="search" placeholder="Search dishes" />
+    </label>
+
+    <!-- Sticky course pills, highlighted by scroll position -->
+    <nav v-if="sections.length > 1" class="pill-nav" aria-label="Menu sections">
       <div ref="pillRowEl" class="pill-row">
         <button
           v-for="sec in sections"
@@ -266,65 +281,66 @@ const emphasizeOriginal = ref(false)
       </div>
     </nav>
 
-    <p v-if="noResults" class="no-results">No scanned dishes match “{{ searchQuery }}”.</p>
+    <p v-if="noResults" class="no-results">No dishes match “{{ searchQuery }}”.</p>
 
-    <div class="sections-scroll">
-      <section v-for="sec in sections" :key="sec.id" :ref="(el) => setSectionRef(sec.id, el)" class="dish-section">
-        <div class="section-heading">
-          <h3>{{ sec.title }}</h3>
-          <span class="section-count">{{ sec.dishes.length }} {{ sec.dishes.length === 1 ? 'dish' : 'dishes' }}</span>
-        </div>
+    <section v-for="sec in sections" :key="sec.id" :ref="(el) => setSectionRef(sec.id, el)" class="dish-section">
+      <h3 class="section-title">{{ sec.title }}</h3>
 
-        <div class="dish-grid">
-          <article v-for="(dish, i) in sec.dishes" :key="`${dish.original_name}-${i}`" class="dish-card">
-            <div class="dish-tile" :class="`tint-${sec.tint}`">
-              <img v-if="dish.photo_url" :src="dish.photo_url" :alt="dish.translated_name" class="dish-photo" />
-              <template v-else>
-                <span class="dish-tile-emoji">{{ foodTypeInfo(dish.food_type, img.targetLang.value).emoji }}</span>
-                <span class="dish-tile-label">{{ foodTypeInfo(dish.food_type, img.targetLang.value).label }}</span>
-              </template>
+      <ul class="dish-list">
+        <li v-for="(dish, i) in sec.dishes" :key="`${dish.original_name}-${i}`" class="dish" :class="{ ordered: img.cartQuantityFor(dish) > 0 }">
+          <div class="thumb">
+            <img v-if="dish.photo_url" :src="dish.photo_url" :alt="dish.translated_name" />
+            <span v-else :title="foodTypeInfo(dish.food_type, img.targetLang.value).label">{{ foodTypeInfo(dish.food_type, img.targetLang.value).emoji }}</span>
+          </div>
 
-              <button
-                v-if="img.cartQuantityFor(dish) === 0"
-                class="add-btn"
-                @click="img.addToCart(dish)"
-                :aria-label="`Add ${dish.translated_name} to order`"
-              >
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
-              </button>
-              <div v-else class="qty-stepper">
-                <button @click="img.removeFromCart(dish)" aria-label="Remove one">−</button>
-                <span>{{ img.cartQuantityFor(dish) }}</span>
-                <button @click="img.addToCart(dish)" aria-label="Add one more">+</button>
-              </div>
+          <div class="dish-main">
+            <p class="dish-name" :class="{ failed: dish.translation_failed }">
+              {{ dish.translated_name }}
+              <span v-if="dish.translation_failed" class="failed-badge" title="Translation unavailable right now">⚠</span>
+            </p>
+            <p class="dish-original">{{ dish.original_name }}</p>
+            <p v-if="dish.description" class="dish-description">{{ dish.description }}</p>
+            <span v-if="dish.dietary_tag" class="dietary-tag">{{ dish.dietary_tag }}</span>
+          </div>
+
+          <div class="dish-side">
+            <p v-if="priceLabel(dish)" class="price">{{ priceLabel(dish) }}</p>
+            <p v-if="homePrice(dish)" class="price-home">{{ homePrice(dish) }}</p>
+          </div>
+
+          <div class="dish-act">
+            <button
+              v-if="img.cartQuantityFor(dish) === 0"
+              class="add-btn"
+              @click="img.addToCart(dish)"
+              :aria-label="`Add ${dish.translated_name} to order`"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+            <div v-else class="qty-stepper">
+              <button @click="img.removeFromCart(dish)" aria-label="Remove one">−</button>
+              <span>{{ img.cartQuantityFor(dish) }}</span>
+              <button @click="img.addToCart(dish)" aria-label="Add one more">+</button>
             </div>
+          </div>
+        </li>
+      </ul>
+    </section>
 
-            <div class="dish-body">
-              <div class="dish-top-row">
-                <span v-if="dish.dietary_tag" class="dietary-tag">{{ dish.dietary_tag }}</span>
-                <span class="dish-price">
-                  <span class="price-detected">{{ dish.currency }}{{ dish.price }}</span>
-                  <span v-if="dish.converted_price != null" class="dish-converted">≈ {{ img.homeCurrency.value }}{{ dish.converted_price.toFixed(2) }}</span>
-                </span>
-              </div>
-              <p class="dish-translated" :class="{ 'dish-translated-failed': dish.translation_failed }">
-                {{ dish.translated_name }}
-                <span v-if="dish.translation_failed" class="failed-badge" title="Translation unavailable right now">⚠</span>
-              </p>
-              <p class="dish-original">{{ dish.original_name }}</p>
-              <p v-if="dish.description" class="dish-description">{{ dish.description }}</p>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <div class="scroll-end">
-        End of scanned dishes
-        <button class="new-session-btn" @click="confirmStartNewSession">Start new session</button>
-      </div>
+    <div class="scroll-end">
+      <button class="new-session-btn" @click="confirmStartNewSession">Start new session</button>
     </div>
 
-    <!-- Cart panel: a collated list to show the waiter, no checkout -->
+    <!-- Order bar: appears once something is added -->
+    <Transition name="rise">
+      <button v-if="cartTotalItems" class="order-bar" @click="cartOpen = true">
+        <span class="order-count">{{ cartTotalItems }}</span>
+        <span class="order-label">View order</span>
+        <span class="order-total">{{ cartTotals.map((t) => t.label).join(' + ') }}</span>
+      </button>
+    </Transition>
+
+    <!-- Order sheet: a collated list to show the staff, no checkout -->
     <div v-if="cartOpen" class="cart-overlay" @click.self="cartOpen = false">
       <div class="cart-panel">
         <div class="cart-header">
@@ -337,27 +353,14 @@ const emphasizeOriginal = ref(false)
         <p v-if="!img.cart.value.length" class="cart-empty">Nothing added yet — tap + on any dish.</p>
 
         <template v-else>
-          <button
-            class="emphasize-toggle"
-            :class="{ on: emphasizeOriginal }"
-            @click="emphasizeOriginal = !emphasizeOriginal"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l-6-6 6-6M3 12h18" /></svg>
-            {{ emphasizeOriginal ? 'Showing original names (for the waiter)' : 'Show original names' }}
-          </button>
-
           <ul class="cart-list">
             <li v-for="item in img.cart.value" :key="item.key" class="cart-item">
               <div class="cart-item-text">
-                <p class="cart-item-primary" :class="{ 'cart-item-original-emphasis': emphasizeOriginal }">
-                  {{ emphasizeOriginal ? item.original_name : item.translated_name }}
-                </p>
-                <p class="cart-item-secondary">
-                  {{ emphasizeOriginal ? item.translated_name : item.original_name }}
-                </p>
+                <p class="cart-item-primary">{{ item.translated_name }}</p>
+                <p class="cart-item-secondary">{{ item.original_name }}</p>
               </div>
               <div class="cart-item-right">
-                <span class="cart-item-price">{{ item.currency }}{{ (parseFloat(item.price) * item.quantity).toFixed(2) }}</span>
+                <span class="cart-item-price">{{ priceLabel(item, item.quantity) }}</span>
                 <div class="qty-stepper">
                   <button @click="img.removeFromCart(item)" aria-label="Remove one">−</button>
                   <span>{{ item.quantity }}</span>
@@ -368,13 +371,15 @@ const emphasizeOriginal = ref(false)
           </ul>
 
           <div class="cart-totals">
-            <p v-for="t in cartTotals" :key="t.currency" class="cart-total-line">
-              Total<span v-if="cartTotals.length > 1"> ({{ t.currency }})</span>: <strong>{{ t.currency }}{{ t.total.toFixed(2) }}</strong>
+            <p v-for="t in cartTotals" :key="t.code" class="cart-total-line">
+              Total <strong>{{ t.label }}</strong>
+              <span v-if="t.home" class="cart-total-home">{{ t.home }}</span>
             </p>
           </div>
-        </template>
 
-        <button v-if="img.cart.value.length" class="cart-clear" @click="img.clearCart()">Clear order</button>
+          <button class="show-staff" @click="showOrderToStaff">Show order to staff</button>
+          <button class="cart-clear" @click="img.clearCart()">Clear order</button>
+        </template>
       </div>
     </div>
   </div>
@@ -384,24 +389,84 @@ const emphasizeOriginal = ref(false)
 .menu-results {
   display: flex;
   flex-direction: column;
-  /* Participates in the page's own natural scroll, same as everywhere
-     else in this app -- not a fixed-height flex child needing min-height:0
-     the way an internally-scrolling layout (like RealtimeView.vue) would. */
+  gap: 12px;
+  /* Page scroll, like every other view -- see the scrollspy note above. */
 }
 
-.search-row {
+.menu-head {
   display: flex;
-  gap: 8px;
   align-items: center;
+  gap: 12px;
+}
+
+.flag {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background-color: var(--pill);
+  background-size: cover;
+  background-position: center;
+  box-shadow: 0 0 0 2px var(--accent-glow);
+}
+
+.head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.head-title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  margin: 0;
+  line-height: 1.2;
+}
+
+.head-count {
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.head-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin: 2px 0 0;
+}
+
+.currency-pick {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.currency-label {
+  font-size: 10.5px;
+  color: var(--text-placeholder);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.currency-pick select {
+  background: var(--pill);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: var(--font-body);
 }
 
 .search-box {
-  flex: 1;
-  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 44px;
+  height: 42px;
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -420,117 +485,13 @@ const emphasizeOriginal = ref(false)
   font-family: var(--font-body);
 }
 
-.scope-btn {
-  flex-shrink: 0;
-  height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cart-btn {
-  position: relative;
-  flex-shrink: 0;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.cart-badge {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 10px;
-  font-weight: 700;
-  min-width: 17px;
-  height: 17px;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
-  padding: 0 3px;
-}
-
-.hero {
-  margin-top: 12px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  background: var(--accent);
-  color: var(--accent-text);
-  border-radius: 18px;
-  padding: 16px 18px;
-}
-
-.hero-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.hero-country {
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 700;
-  margin: 0;
-  line-height: 1.1;
-}
-
-.hero-sub {
-  font-size: 12.5px;
-  opacity: 0.85;
-  margin: 4px 0 0;
-}
-
-.hero-langs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.lang-pill {
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
-}
-
-.hero-flag {
-  flex-shrink: 0;
-  width: 64px;
-  height: 64px;
-  border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.18);
-  background-size: cover;
-  background-position: center;
-}
-
-.total-label {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin: 8px 2px 0;
-}
-
 .pill-nav {
   position: sticky;
   top: 0;
   z-index: 2;
   background: var(--bg);
-  margin-top: 10px;
-  padding: 8px 0;
+  margin: 0 -20px;
+  padding: 8px 20px;
 }
 
 .pill-row {
@@ -545,7 +506,7 @@ const emphasizeOriginal = ref(false)
 
 .pill {
   flex-shrink: 0;
-  height: 36px;
+  height: 34px;
   padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--border);
@@ -577,172 +538,64 @@ const emphasizeOriginal = ref(false)
   padding: 24px 0;
 }
 
-.sections-scroll {
-  /* Participates in the page's own natural scroll -- see the scrollspy
-     comment in <script setup> for why this isn't its own scroll container. */
-}
-
-.dish-section {
-  padding: 14px 0 4px;
-}
-
-.section-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 10px;
-}
-
-.section-heading h3 {
+.section-title {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 13px;
   font-weight: 700;
-  margin: 0;
-}
-
-.section-count {
-  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: var(--text-muted);
+  margin: 6px 0 4px;
 }
 
-.dish-grid {
+.dish-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dish {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.dish:last-child {
+  border-bottom: none;
+}
+
+.thumb {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--pill);
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.dish-card {
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  place-items: center;
+  font-size: 24px;
   overflow: hidden;
-  background: var(--surface);
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
 }
 
-.dish-tile {
-  position: relative;
-  height: 92px;
-  background: var(--tint-bg);
-  color: var(--tint-icon);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-}
-
-.dish-photo {
+.thumb img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.dish-tile-emoji {
-  font-size: 28px;
-  line-height: 1;
-}
-
-.dish-tile-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  opacity: 0.85;
-}
-
-.add-btn {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  border: 0;
-  background: var(--surface);
-  color: var(--accent);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
-}
-
-.qty-stepper {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  background: var(--surface);
-  border-radius: 999px;
-  padding: 2px 6px;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.qty-stepper button {
-  width: 18px;
-  height: 18px;
-  border: none;
-  background: none;
-  color: var(--accent);
-  font-size: 14px;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-}
-
-.dish-body {
-  padding: 9px 10px 11px;
+.dish-main {
+  flex: 1;
   min-width: 0;
 }
 
-.dish-top-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 6px;
+.dish-name {
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  margin: 0;
 }
 
-.dietary-tag {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--pill);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.dish-price {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.price-detected {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--accent);
-}
-
-.dish-converted {
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
-.dish-translated {
-  font-size: 14px;
-  font-weight: 700;
-  margin: 6px 0 0;
-  line-height: 1.25;
-}
-
-.dish-translated-failed {
+.dish-name.failed {
   color: var(--text-muted);
   font-style: italic;
   font-weight: 500;
@@ -754,31 +607,115 @@ const emphasizeOriginal = ref(false)
 }
 
 .dish-original {
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--text-muted);
-  font-style: italic;
   margin: 2px 0 0;
 }
 
 .dish-description {
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 12.5px;
+  color: var(--text-placeholder);
   margin: 4px 0 0;
+  line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.scroll-end {
+.dietary-tag {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--pill);
+  color: var(--text-muted);
+}
+
+.dish-side {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 64px;
+}
+
+.price {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0;
+  white-space: nowrap;
+}
+
+.price-home {
+  font-size: 12px;
+  color: var(--accent);
+  margin: 0;
+  white-space: nowrap;
+}
+
+.dish-act {
+  flex-shrink: 0;
+  align-self: center;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.add-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1.5px solid var(--accent);
+  background: none;
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.qty-stepper {
+  display: flex;
+  flex-direction: column-reverse;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-radius: 999px;
+  padding: 2px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.qty-stepper span {
+  min-width: 14px;
   text-align: center;
-  color: var(--text-placeholder);
-  font-size: 12.5px;
-  padding: 20px 0 32px;
+}
+
+.qty-stepper button {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font-size: 16px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.dish.ordered .dish-name {
+  color: var(--accent);
+}
+
+.scroll-end {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 76px; /* room for the order bar */
 }
 
 .new-session-btn {
@@ -792,21 +729,71 @@ const emphasizeOriginal = ref(false)
   cursor: pointer;
 }
 
+.order-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--tabbar-h, 0px) + 12px);
+  z-index: 9;
+  width: min(calc(100% - 32px), 448px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border: none;
+  border-radius: 16px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.order-count {
+  min-width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.16);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+}
+
+.order-label {
+  flex: 1;
+  text-align: left;
+}
+
+.rise-enter-active,
+.rise-leave-active {
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.rise-enter-from,
+.rise-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 16px);
+}
+
 .cart-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: flex-end;
+  justify-content: center;
   z-index: 20;
 }
 
 .cart-panel {
   width: 100%;
-  max-height: 70vh;
+  max-width: 520px;
+  max-height: 78vh;
   background: var(--bg);
   border-radius: 20px 20px 0 0;
-  padding: 18px 18px 24px;
+  padding: 18px 18px calc(20px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -839,28 +826,6 @@ const emphasizeOriginal = ref(false)
   padding: 20px 0;
 }
 
-.emphasize-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  align-self: flex-start;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 7px 12px;
-  margin: 8px 0 4px;
-  cursor: pointer;
-}
-
-.emphasize-toggle.on {
-  background: var(--accent-glow);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
 .cart-list {
   list-style: none;
   margin: 10px 0;
@@ -868,7 +833,7 @@ const emphasizeOriginal = ref(false)
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .cart-item {
@@ -883,20 +848,14 @@ const emphasizeOriginal = ref(false)
 }
 
 .cart-item-primary {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
   margin: 0;
 }
 
-.cart-item-original-emphasis {
-  font-size: 16px;
-  font-weight: 700;
-}
-
 .cart-item-secondary {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--text-muted);
-  font-style: italic;
   margin: 1px 0 0;
 }
 
@@ -908,10 +867,13 @@ const emphasizeOriginal = ref(false)
   gap: 4px;
 }
 
+.cart-item-right .qty-stepper {
+  flex-direction: row;
+}
+
 .cart-item-price {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
-  color: var(--accent);
   white-space: nowrap;
 }
 
@@ -928,11 +890,31 @@ const emphasizeOriginal = ref(false)
 }
 
 .cart-total-line strong {
+  font-size: 16px;
+  margin-left: 4px;
+}
+
+.cart-total-home {
+  display: block;
+  font-size: 12.5px;
   color: var(--accent);
 }
 
+.show-staff {
+  margin-top: 12px;
+  background: var(--accent);
+  color: var(--accent-text);
+  border: none;
+  border-radius: 14px;
+  padding: 14px;
+  font-size: 15.5px;
+  font-weight: 700;
+  font-family: var(--font-display);
+  cursor: pointer;
+}
+
 .cart-clear {
-  margin-top: 8px;
+  margin-top: 6px;
   align-self: center;
   background: none;
   border: none;
@@ -940,6 +922,5 @@ const emphasizeOriginal = ref(false)
   font-size: 12.5px;
   text-decoration: underline;
   cursor: pointer;
-
 }
 </style>
