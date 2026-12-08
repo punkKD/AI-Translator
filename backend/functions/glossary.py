@@ -142,6 +142,44 @@ def add_term(
         return {**entry, "scope": scope}
 
 
+def update_term(
+    entry_id: str,
+    term: str,
+    forced_translation: ForcedTranslation,
+    source_lang: str,
+    target_lang: Optional[str] = None,
+    context: Optional[str] = None,
+    scope: Optional[str] = None,
+) -> Optional[dict]:
+    """Replace an entry's fields, keeping its id. Moves it between the
+    private and public files when the scope changes. None if not found."""
+    scope = scope or ("private" if context else "public")
+    if scope not in SCOPES:
+        raise ValueError(f"scope must be one of {sorted(SCOPES)}")
+    if scope == "private" and not context:
+        raise ValueError("a private glossary entry needs a context (e.g. 'wmd')")
+    with _lock:
+        for current_scope, path in SCOPES.items():
+            entries = _load_file(path)
+            if not any(e["id"] == entry_id for e in entries):
+                continue
+            entry = {
+                "id": entry_id,
+                "term": term,
+                "forced_translation": forced_translation,
+                "source_lang": source_lang,
+                "target_lang": target_lang,
+                "context": context,
+            }
+            if current_scope == scope:
+                _save([entry if e["id"] == entry_id else e for e in entries], scope)
+            else:
+                _save([e for e in entries if e["id"] != entry_id], current_scope)
+                _save(_load_file(SCOPES[scope]) + [entry], scope)
+            return {**entry, "scope": scope}
+        return None
+
+
 def remove_term(entry_id: str) -> bool:
     with _lock:
         for scope, path in SCOPES.items():

@@ -112,6 +112,9 @@ to Home Screen flow, since iOS never fires an automatic install prompt.
   A Formal / Casual switch sets the register.
 - **Documents**: Word, PowerPoint, Excel, PDF and text files translated by
   DeepL with the layout kept.
+- **Glossary screen**: add, edit and remove private and public glossary
+  words from the phone (book icon on the home screen), behind `ADMIN_PIN`.
+  Tap a word in a translation to add it.
 - **Share to the app**: the installed app appears in Android's share sheet.
 - **History**: text translations and realtime sessions (with actual
   recorded audio, replayable and shareable) each have their own page,

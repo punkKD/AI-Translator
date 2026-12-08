@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import HomeView from './views/HomeView.vue'
 import TextTranslateView from './views/TextTranslateView.vue'
 import RealtimeView from './views/RealtimeView.vue'
@@ -10,6 +10,8 @@ import RealtimeHistoryView from './views/RealtimeHistoryView.vue'
 import ConversationView from './views/ConversationView.vue'
 import PhrasebookView from './views/PhrasebookView.vue'
 import DocumentView from './views/DocumentView.vue'
+import GlossaryView from './views/GlossaryView.vue'
+import { glossaryDraft } from './composables/useGlossaryAdmin'
 import { useTranslate } from './composables/useTranslate'
 import { pushLayer, goBack } from './composables/useBackNavigation'
 
@@ -49,6 +51,11 @@ onMounted(() => {
   history.replaceState(history.state, '', location.pathname)
   t.sourceText.value = ''
   navigate('text', shared)
+})
+
+// "Add to glossary" from a tapped word anywhere in the app.
+watch(glossaryDraft, (draft) => {
+  if (draft && currentView.value !== 'glossary') navigate('glossary')
 })
 
 // On-screen back arrows behave exactly like the device Back button.
@@ -123,6 +130,11 @@ function back() {
     <DocumentView
       v-else-if="currentView === 'document'"
       :t="t"
+      @back="back"
+    />
+
+    <GlossaryView
+      v-else-if="currentView === 'glossary'"
       @back="back"
     />
   </div>

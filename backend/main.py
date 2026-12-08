@@ -12,6 +12,7 @@ from functions.imageTextGrabber import *
 from functions.textFormatter import *
 from functions.realtimeSocket import router as realtime_router
 from functions.historyRoutes import router as history_router
+from functions.glossaryRoutes import router as glossary_router
 from functions.storage import record_translation
 from functions.translationMemory import get_memory, apply_paragraph_consistency
 from functions.glossary import find_matches, exact_match as glossary_exact_match
@@ -56,6 +57,7 @@ app.add_middleware(
 # WebSocket route for real-time interpretation: /translate/realtime
 app.include_router(realtime_router)
 app.include_router(history_router)
+app.include_router(glossary_router)
 
 class TextTranslateRequest(BaseModel):
     source_text: str
@@ -88,6 +90,7 @@ class TextTranslateRequest(BaseModel):
 
 
 class GlossaryTermUsed(BaseModel):
+    id: Optional[str] = None
     term: str
     translation: str
     scope: str = "public"
@@ -245,7 +248,7 @@ def translate_text(req: TextTranslateRequest)-> TextTranslateResponse:
         fast = req.mode == "fast"
         glossary_matches = find_matches(req.source_text, source_lang, req.target_lang, req.context)
         glossary_terms = [
-            GlossaryTermUsed(term=m["term"], translation=m["forced_translation"], scope=m.get("scope", "public"))
+            GlossaryTermUsed(id=m.get("id"), term=m["term"], translation=m["forced_translation"], scope=m.get("scope", "public"))
             for m in glossary_matches
         ]
 

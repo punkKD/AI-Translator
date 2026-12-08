@@ -26,6 +26,12 @@ function openText() {
 <template>
   <div class="home">
     <header class="top">
+      <button class="icon-btn" @click="emit('navigate', 'glossary')" aria-label="Glossary">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
+          <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5zM9 7h7M9 11h5" />
+        </svg>
+      </button>
       <button
         class="icon-btn"
         @click="toggleTheme"
@@ -159,6 +165,7 @@ function openText() {
 .top {
   display: flex;
   justify-content: flex-end;
+  gap: 14px;
   padding: 4px 0 10px;
 }
 

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { quickTranslate } from '../lib/quickTranslate'
 import { labelFor } from '../constants/languages'
+import { glossaryDraft } from '../composables/useGlossaryAdmin'
 
 /**
  * A translation you can tap: glossary terms are underlined (tap to see the
@@ -61,6 +62,25 @@ const segments = computed(() => {
   return out
 })
 
+// Opens the Glossary screen with this word prefilled. The tapped word is in
+// the TRANSLATION's language; its looked-up meaning is the likely source
+// term, so both go in.
+function addToGlossary() {
+  const custom = props.context && props.context !== 'General' ? props.context : 'wmd'
+  glossaryDraft.value = {
+    term: meaning.value || '',
+    en: props.lang === 'en' ? selected.value.word : '',
+    zh: props.lang === 'zh' ? selected.value.word : '',
+    source_lang: props.lookupLang || 'ko',
+    scope: 'private',
+    context: custom,
+  }
+}
+
+function editInGlossary(entry) {
+  glossaryDraft.value = { id: entry.id }
+}
+
 async function tap(seg, index) {
   if (!seg.word) return
   if (selected.value?.index === index) {
@@ -108,12 +128,14 @@ async function tap(seg, index) {
       <template v-if="selected.entry">
         <span class="lookup-word">{{ selected.entry.term }} → {{ selected.entry.translation }}</span>
         <span class="lookup-meta">From your {{ selected.entry.scope === 'private' ? 'private' : 'public' }} glossary</span>
+        <button v-if="selected.entry.id" class="lookup-action" @click="editInGlossary(selected.entry)">Edit in glossary</button>
       </template>
       <template v-else>
         <span class="lookup-word">{{ selected.word }}</span>
         <span v-if="loading" class="lookup-meta">Looking up…</span>
         <span v-else-if="failed" class="lookup-meta">{{ failed }}</span>
         <span v-else-if="meaning" class="lookup-meaning">{{ labelFor(lookupLang) }}: {{ meaning }}</span>
+        <button v-if="!loading" class="lookup-action" @click="addToGlossary">+ Add to glossary</button>
       </template>
       <button class="lookup-close" @click="selected = null" aria-label="Close">✕</button>
     </div>
@@ -169,6 +191,18 @@ async function tap(seg, index) {
 .lookup-meta {
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.lookup-action {
+  align-self: flex-start;
+  margin-top: 6px;
+  background: none;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .lookup-close {

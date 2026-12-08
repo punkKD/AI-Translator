@@ -80,11 +80,13 @@ and **HTTPS Certificates**. The exact address is shown by
 ./deploy.sh                              # update to the latest code
 docker compose logs -f kd-translate      # watch the app's logs
 docker compose ps                        # what's running, and health
-docker compose restart kd-translate      # after editing a glossary file
 ```
 
-Glossary edits: change the files in `data/` (or use
-`docker exec kd-translate python scripts/manage_glossary.py ...`), then restart.
+Glossary edits: use the app's Glossary screen (book icon on the home screen,
+needs `ADMIN_PIN` in `.env`). Changes apply to the next translation, no
+restart. `data/glossary.json` and `data/glossary.public.json` on the NAS are
+then the up-to-date copies: back them up, and copy them to the PC if you
+want it in sync.
 
 ## Backups
 
