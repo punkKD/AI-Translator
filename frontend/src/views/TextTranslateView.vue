@@ -6,6 +6,7 @@ import OutputCard from '../components/OutputCard.vue'
 import VerifyBar from '../components/VerifyBar.vue'
 import SettingSelect from '../components/SettingSelect.vue'
 import { useTravelMode } from '../composables/useTravelMode'
+import CautionNote from '../components/CautionNote.vue'
 import FormalitySelect from '../components/FormalitySelect.vue'
 import ResultTools from '../components/ResultTools.vue'
 import CheckPanel from '../components/CheckPanel.vue'
@@ -256,6 +257,11 @@ function savedWhen(at) {
           label="Translator's notes"
           :text="t.translatorNotes.value"
           muted
+        />
+
+        <CautionNote
+          v-if="t.context.value === 'Medical' && t.translatedText.value && !t.isLoading.value"
+          text="Medical setting: machine translation can be wrong. For a diagnosis, medicines or consent, use a professional interpreter."
         />
 
         <p v-if="t.detectedLang.value && !t.isLoading.value" class="detected">

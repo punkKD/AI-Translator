@@ -6,6 +6,7 @@ import { foodTypeInfo } from '../constants/foodTypes'
 import { CURRENCIES, formatMoney, getRate } from '../lib/currency'
 import { showText } from '../composables/useShow'
 import TappableText from './TappableText.vue'
+import CautionNote from './CautionNote.vue'
 
 const props = defineProps({
   // The whole useImageTranslate() composable, same pattern as how views
@@ -281,6 +282,12 @@ function showOrderToStaff() {
         </button>
       </div>
     </nav>
+
+    <CautionNote
+      v-if="img.dishes.value.some((d) => d.dietary_tag)"
+      class="menu-caution"
+      text="Diet and allergy tags are AI guesses from the menu text. If you have an allergy, ask the staff."
+    />
 
     <p v-if="noResults" class="no-results">No dishes match “{{ searchQuery }}”.</p>
 
@@ -923,5 +930,8 @@ function showOrderToStaff() {
   font-size: 12.5px;
   text-decoration: underline;
   cursor: pointer;
+}
+.menu-caution {
+  margin: 4px 0 10px;
 }
 </style>

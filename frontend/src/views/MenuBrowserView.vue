@@ -2,6 +2,7 @@
 import { useBackLayer } from '../composables/useBackNavigation'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useMenuBrowser } from '../composables/useMenuBrowser'
+import CautionNote from '../components/CautionNote.vue'
 import { LANGUAGES, labelFor, flagFor, countryFor } from '../constants/languages'
 
 const emit = defineEmits(['back'])
@@ -119,6 +120,12 @@ function pickSourceLang(code) {
         <p class="empty-title">No dishes scanned yet</p>
         <p class="empty-sub">Scan a menu first, and it'll show up here.</p>
       </div>
+
+      <CautionNote
+        v-if="m.sections.value.some((sec) => sec.dishes.some((d) => d.dietary_tags?.length))"
+        class="menu-caution"
+        text="Diet and allergy tags are AI guesses from the menu text. If you have an allergy, ask the staff."
+      />
 
       <section
         v-for="sec in m.sections.value"
@@ -789,5 +796,8 @@ function pickSourceLang(code) {
   color: var(--text-muted);
   cursor: pointer;
   padding: 6px;
+}
+.menu-caution {
+  margin: 0 0 14px;
 }
 </style>

@@ -168,6 +168,8 @@ function openText() {
         </svg>
       </template>
     </FeatureCard>
+
+    <p class="ai-note">Translations are made by AI and can be wrong. Check anything important with a person.</p>
   </div>
 </template>
 
@@ -355,5 +357,11 @@ function openText() {
 
 .wide-card {
   margin-top: 11px;
+}
+.ai-note {
+  margin: 18px 4px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-placeholder);
 }
 </style>

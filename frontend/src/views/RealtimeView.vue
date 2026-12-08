@@ -4,6 +4,7 @@ import { ref, watch, onUnmounted, nextTick } from 'vue'
 import LanguageBar from '../components/LanguageBar.vue'
 import SettingSelect from '../components/SettingSelect.vue'
 import { useVoiceRecording } from '../composables/useVoiceRecording'
+import CautionNote from '../components/CautionNote.vue'
 import { useTravelMode } from '../composables/useTravelMode'
 import { useRealtimeStream } from '../composables/useRealtimeStream'
 import { labelFor } from '../constants/languages'
@@ -126,6 +127,8 @@ onUnmounted(() => {
         <span class="rec-sub">{{ rt.isListening.value ? '· set before you start' : '· transcript is kept' }}</span>
       </button>
     </div>
+
+    <CautionNote v-if="t.context.value === 'Medical'" class="med-caution" text="Medical setting: machine translation can be wrong. For a diagnosis, medicines or consent, use a professional interpreter." />
 
     <div class="stage" ref="scrollEl">
       <div v-if="!rt.turns.value.length" class="empty">
@@ -490,5 +493,8 @@ onUnmounted(() => {
 .rec-sub {
   font-weight: 400;
   color: var(--text-placeholder);
+}
+.med-caution {
+  margin-top: 12px;
 }
 </style>
