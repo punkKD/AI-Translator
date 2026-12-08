@@ -25,6 +25,13 @@ window.addEventListener('storage', (e) => {
   if (e.key === KEY) words.value = load()
 })
 
+// Flashcard spacing: after each "Got it" a word moves up a step and comes
+// back that many days later; "Again" sends it back to the start.
+const STEP_DAYS = [0, 1, 3, 7, 16, 35]
+const DAY = 24 * 60 * 60 * 1000
+
+export const isDue = (w, now = Date.now()) => !w.due || w.due <= now
+
 const keyOf = (w) => `${w.lang}|${(w.lemma || w.word).trim().toLowerCase()}`
 
 export function useWordList() {
@@ -58,5 +65,20 @@ export function useWordList() {
     else keep(w)
   }
 
-  return { words, isKept: (w) => Boolean(find(w)), keep, remove, toggle }
+  /** A flashcard answer: gotIt moves the word up a step, else back to 0. */
+  function review(id, gotIt) {
+    const w = words.value.find((x) => x.id === id)
+    if (!w) return
+    const step = gotIt ? Math.min((w.step || 0) + 1, STEP_DAYS.length - 1) : 0
+    Object.assign(w, {
+      step,
+      due: gotIt ? Date.now() + STEP_DAYS[step] * DAY : Date.now(),
+      reviews: (w.reviews || 0) + 1,
+      lastReview: Date.now(),
+    })
+    words.value = [...words.value]
+    persist()
+  }
+
+  return { words, isKept: (w) => Boolean(find(w)), keep, remove, toggle, review }
 }

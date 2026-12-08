@@ -4,7 +4,9 @@ import { usePhrasebook } from '../composables/usePhrasebook'
 import { labelFor } from '../constants/languages'
 import { canSpeak, speak } from '../lib/speech'
 import { showText } from '../composables/useShow'
-import { useWordList } from '../composables/useWordList'
+import { useWordList, isDue } from '../composables/useWordList'
+import { useBackLayer } from '../composables/useBackNavigation'
+import Flashcards from '../components/Flashcards.vue'
 import { openWord } from '../composables/useWordSheet'
 import { useRecent } from '../lib/recentStore'
 import { canRomanize, romanize } from '../lib/romanize'
@@ -28,6 +30,9 @@ const filtered = computed(() => {
 })
 
 const wordList = useWordList()
+const practising = ref(false)
+useBackLayer(() => practising.value, () => (practising.value = false))
+const dueWords = computed(() => wordList.words.value.filter((w) => isDue(w)).length)
 const lookedUp = useRecent('word')
 const readings = ref({})
 
@@ -115,6 +120,16 @@ async function copy(p) {
         <button :class="{ on: wordFilter === 'kept' }" @click="wordFilter = 'kept'">★ Kept</button>
         <button :class="{ on: wordFilter === 'all' }" @click="wordFilter = 'all'">All looked up</button>
       </div>
+      <button v-if="wordList.words.value.length" class="practise" @click="practising = true">
+        <span class="practise-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="14" height="14" rx="2" /><path d="M7 3h12a2 2 0 0 1 2 2v12" /></svg>
+        </span>
+        <span class="practise-text">
+          <span class="practise-title">Practise with flashcards</span>
+          <span class="practise-sub">{{ dueWords ? `${dueWords} word${dueWords > 1 ? 's' : ''} due` : 'All caught up' }} · works offline</span>
+        </span>
+        <span aria-hidden="true">›</span>
+      </button>
       <input v-if="wordRows.length || query" v-model="query" class="search" type="search" placeholder="Search words or meanings" />
       <p v-if="!wordRows.length && !query" class="empty">
         {{ wordFilter === 'kept'
@@ -171,10 +186,56 @@ async function copy(p) {
       </li>
     </ul>
     </template>
+
+    <Teleport to="body">
+      <Flashcards v-if="practising" @close="practising = false" />
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
+.practise {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--accent);
+  background: var(--accent-glow);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.practise-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.practise-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.practise-title {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.practise-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
 .view {
   display: flex;
   flex-direction: column;
