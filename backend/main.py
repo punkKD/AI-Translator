@@ -28,6 +28,7 @@ from functions.dishStore import (
 from functions import enrichment, deeplClient
 from functions import sentenceCheck as sentence_check
 from functions import wordLookup as word_lookup
+from functions.rateLimit import RateLimitMiddleware
 from functions.settingNames import SettingName, OptionalSettingName, canonical_setting, is_setting_name
 import base64
 import tempfile
@@ -56,6 +57,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Limits per visitor on the calls that cost money (see functions/rateLimit.py).
+app.add_middleware(RateLimitMiddleware)
 
 # WebSocket route for real-time interpretation: /translate/realtime
 app.include_router(realtime_router)
