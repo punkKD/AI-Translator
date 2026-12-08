@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { usePhrasebook } from '../composables/usePhrasebook'
 import { labelFor } from '../constants/languages'
 import { canSpeak, speak } from '../lib/speech'
+import { showText } from '../composables/useShow'
 
 const emit = defineEmits(['back', 'reuse'])
 const { phrases, remove } = usePhrasebook()
@@ -50,6 +51,7 @@ async function copy(p) {
         <p class="source">{{ p.source }}</p>
         <p class="translated">{{ p.translated }}</p>
         <div class="actions">
+          <button class="act" @click="showText(p.translated, p.targetLang, p.source)">Show</button>
           <button v-if="canSpeak()" class="act" @click="speak(p.translated, p.targetLang)">Listen</button>
           <button class="act" @click="copy(p)">{{ copiedId === p.id ? 'Copied' : 'Copy' }}</button>
           <button class="act" @click="emit('reuse', p.source)">Edit</button>
@@ -64,7 +66,7 @@ async function copy(p) {
 .view {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--tabbar-h, 0px));
   padding-bottom: 32px;
 }
 

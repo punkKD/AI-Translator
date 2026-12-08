@@ -4,6 +4,7 @@ import { canSpeak, speak } from '../lib/speech'
 import { canRomanize, romanize } from '../lib/romanize'
 import { quickTranslate } from '../lib/quickTranslate'
 import { usePhrasebook } from '../composables/usePhrasebook'
+import { showText } from '../composables/useShow'
 import { labelFor } from '../constants/languages'
 
 /**
@@ -72,6 +73,12 @@ async function checkMeaning() {
 <template>
   <div class="tools">
     <div class="row">
+      <button class="tool" @click="showText(translated, targetLang, source)">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+        </svg>
+        Show
+      </button>
       <button v-if="canSpeak()" class="tool" @click="speak(translated, targetLang)">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M11 5L6 9H3v6h3l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />

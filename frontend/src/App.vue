@@ -11,6 +11,8 @@ import ConversationView from './views/ConversationView.vue'
 import PhrasebookView from './views/PhrasebookView.vue'
 import DocumentView from './views/DocumentView.vue'
 import GlossaryView from './views/GlossaryView.vue'
+import TabBar from './components/TabBar.vue'
+import ShowOverlay from './components/ShowOverlay.vue'
 import { glossaryDraft } from './composables/useGlossaryAdmin'
 import { useTranslate } from './composables/useTranslate'
 import { pushLayer, goBack } from './composables/useBackNavigation'
@@ -33,6 +35,25 @@ function navigate(view, text = '') {
     viewStack.value = viewStack.value.slice(0, -1)
     handoffText.value = ''
   })
+}
+
+// Main screens get the bottom tab bar. Full-screen ones (Talk) and
+// sub-screens (History, Glossary, ...) don't.
+const TAB_VIEWS = ['home', 'text', 'image', 'phrasebook']
+const showTabs = computed(() => TAB_VIEWS.includes(currentView.value))
+
+// Tabs are siblings, not a stack: switching replaces the current tab
+// screen, so the device Back button from any tab returns to Home.
+function switchTab(view) {
+  if (view === currentView.value) return
+  if (view === 'home') {
+    back()
+  } else if (viewStack.value.length === 1) {
+    navigate(view)
+  } else {
+    handoffText.value = ''
+    viewStack.value = [...viewStack.value.slice(0, -1), view]
+  }
 }
 
 function openHistory(from) {
@@ -68,7 +89,7 @@ function back() {
 </script>
 
 <template>
-  <div class="app">
+  <div class="app" :class="{ 'with-tabs': showTabs }">
     <HomeView
       v-if="currentView === 'home'"
       :source-lang="t.sourceLang.value"
@@ -137,14 +158,24 @@ function back() {
       v-else-if="currentView === 'glossary'"
       @back="back"
     />
+
+    <TabBar v-if="showTabs" :current="currentView" @select="switchTab" />
+    <ShowOverlay />
   </div>
 </template>
 
 <style scoped>
+.app.with-tabs {
+  /* Height of TabBar -- pinned bottom bars (Translate button) sit above it. */
+  --tabbar-h: calc(62px + env(safe-area-inset-bottom));
+  padding-bottom: var(--tabbar-h);
+}
+
 .app {
   max-width: 480px;
   margin: 0 auto;
   padding: 0 20px;
   min-height: 100dvh;
+  box-sizing: border-box;
 }
 </style>

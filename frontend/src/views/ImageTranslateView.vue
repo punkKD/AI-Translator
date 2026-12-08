@@ -272,7 +272,7 @@ const regionResultsBySection = computed(() => {
 .view {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--tabbar-h, 0px));
 }
 
 .view-header {

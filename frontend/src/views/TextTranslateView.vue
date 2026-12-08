@@ -160,7 +160,7 @@ async function runTranslate() {
 .view {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--tabbar-h, 0px));
 }
 
 .view-header {
@@ -236,7 +236,7 @@ async function runTranslate() {
 
 .footer {
   position: sticky;
-  bottom: 0;
+  bottom: var(--tabbar-h, 0px);
   padding: 12px 0 24px;
   background: linear-gradient(to top, var(--bg) 62%, transparent);
 }
