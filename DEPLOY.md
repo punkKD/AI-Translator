@@ -12,32 +12,23 @@ That runs `git pull`, rebuilds, restarts and cleans up old images. Your data
 ## How code reaches the NAS
 
 ```
-PC ──git push──▶ GitHub ──mirror sync──▶ Gitea (on the NAS) ──git pull──▶ NAS checkout
+PC ──git push──▶ GitHub (punkKD/AI-Translator, public) ──git pull──▶ NAS
 ```
 
-- Push from the PC to **GitHub** only (`git push origin main`).
-- **Gitea** mirrors GitHub on its own; it is read-only, which is why pushing
-  to it fails. To get changes there right away, open the repo in Gitea and
-  choose Settings › **Synchronize now**, or set a short mirror interval
-  (e.g. 10m) in the same place.
-- The NAS checkout pulls from Gitea over the local network, so the NAS
-  needs no GitHub access at all.
+The repo is public, so the NAS pulls straight from GitHub with no login or
+key. Push from the PC with `git push origin master`.
 
 ## First-time setup
 
 On the NAS, over SSH:
 
 ```sh
-git clone http://192.168.1.234:3000/pkd/AITranslator.git kd-translate
+git clone https://github.com/punkKD/AI-Translator.git kd-translate
 cd kd-translate
 cp .env.example .env
 nano .env            # fill in the keys and LAN_IP; see comments in the file
 mkdir -p data
 ```
-
-If the Gitea repo is private, git asks for your Gitea username and a
-personal access token (Gitea › Settings › Applications), not your password.
-Run `git config credential.helper store` first to be asked only once.
 
 Copy the files that are never in git into `data/` (from the PC's
 `backend/scripts/data/` folder), e.g. via the NAS file manager:
