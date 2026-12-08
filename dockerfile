@@ -10,8 +10,22 @@ RUN npm run build
 FROM python:3.12-slim
 
 # libgomp1 is required by CTranslate2, faster-whisper's inference engine.
+#
+# The rest below are for PaddleOCR (via its OpenCV dependency) -- these are
+# the commonly-needed libraries for OpenCV on a slim Debian image, but this
+# specific list is UNVERIFIED: PaddleOCR/PaddlePaddle couldn't be installed
+# in the sandbox this project was developed in (no network access there),
+# so unlike everything else in this Dockerfile, this hasn't actually been
+# built and confirmed working. If the build fails on a missing shared
+# library when you first try this, the error message will name exactly
+# which one -- add it here.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libgomp1 \
+      libglib2.0-0 \
+      libsm6 \
+      libxext6 \
+      libxrender1 \
+      libgl1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

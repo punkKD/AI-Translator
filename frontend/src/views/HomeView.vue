@@ -84,7 +84,7 @@ function openText() {
           <span>{{ shortFor(props.targetLang) }}</span>
         </button>
 
-        <button class="mic-btn" @click="emit('navigate', 'realtime')" aria-label="Voice input">
+        <button class="mic-btn" @click="emit('navigate', 'text')" aria-label="Voice input">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
             <path d="M5 11a7 7 0 0 0 14 0" />
@@ -95,7 +95,7 @@ function openText() {
     </div>
 
     <div class="grid">
-      <FeatureCard title="Text" tint="blue" @select="openText">
+      <FeatureCard title="Camera" tint="blue"  @select="emit('navigate', 'image')">
         <template #icon>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 7V5h9v2M8.5 5v12M6 17h5" />
@@ -121,7 +121,7 @@ function openText() {
         </template>
       </FeatureCard>
 
-      <FeatureCard title="Document" tint="cyan" disabled>
+      <FeatureCard title="Scan" tint="cyan" @select="emit('navigate', 'image')" disabled>
         <template #icon>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
@@ -278,7 +278,7 @@ function openText() {
 }
 
 .arrows {
-  color: var(--teal);
+  color: var(--live);
   font-size: 15px;
 }
 

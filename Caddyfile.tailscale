@@ -1,6 +1,6 @@
 # Caddyfile for the Tailscale deployment (docker-compose.merged.yml).
 #
-# Confirmed hostname: kd-translate.your-tailnet.ts.net
+# Confirmed hostname: kd-translate.taila2747b.ts.net
 #
 # Port 7443, not the default 443 -- this Caddy instance shares tailscale's
 # network namespace, which runs on network_mode: host (see that service's
@@ -12,7 +12,7 @@
 # by the LAN deployment's own Caddy. 7443 was confirmed free against that
 # full listing.
 #
-# Practical effect: Tailscale access is https://kd-translate.your-tailnet.ts.net:7443
+# Practical effect: Tailscale access is https://kd-translate.taila2747b.ts.net:7443
 # -- the port has to be included in the URL, same as the LAN deployment's
 # :8443. Not as clean as a bare hostname with no port, but avoids fighting
 # the NAS's own OS-level services for 443.
@@ -46,8 +46,8 @@
 	auto_https off
 }
 
-kd-translate.your-tailnet.ts.net:7443 {
-	tls /var/lib/tailscale/certs/kd-translate.your-tailnet.ts.net.crt /var/lib/tailscale/certs/kd-translate.your-tailnet.ts.net.key
+kd-translate.taila2747b.ts.net:7443 {
+	tls /var/lib/tailscale/certs/kd-translate.taila2747b.ts.net.crt /var/lib/tailscale/certs/kd-translate.taila2747b.ts.net.key
 
 	reverse_proxy localhost:8000
 }

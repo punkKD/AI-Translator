@@ -1,24 +1,26 @@
 :root {
-  /* Base surfaces — each step is a small lift off the ink-navy base */
-  --bg: #101820;
-  --surface: #182231;
-  --surface-alt: #1a2430;
-  --pill: #232f3c;
-  --pill-active: #2c3a48;
-  --border: #283543;
+  /* Jade theme. Base surfaces — each step is a small lift off the
+     green-black base */
+  --bg: #0e1713;
+  --surface: #15211b;
+  --surface-alt: #17241e;
+  --pill: #1f2e27;
+  --pill-active: #283a31;
+  --border: #253630;
 
-  --text: #f5f3ef;
-  --text-muted: #97a3b0;
-  --text-placeholder: #6d7a88;
+  --text: #f1f5f2;
+  --text-muted: #97a89f;
+  --text-placeholder: #6b7d73;
 
-  /* Amber is reserved for the primary action only */
-  --accent: #e8a33d;
-  --accent-text: #101820;
-  --accent-glow: rgba(232, 163, 61, 0.14);
+  /* Jade is reserved for the primary action only */
+  --accent: #34d399;
+  --accent-text: #0b1a13;
+  --accent-glow: rgba(52, 211, 153, 0.14);
 
-  /* Teal means "live" — recording, streaming, active */
-  --teal: #4fd1c5;
-  --danger: #e2725b;
+  /* Sky blue means "live" — recording, streaming, active */
+  --live: #60a5fa;
+  --live-glow: 96, 165, 250; /* r, g, b -- for rgba() pulses */
+  --danger: #f87171;
 
   --font-display: 'Space Grotesk', system-ui, -apple-system, sans-serif;
   --font-body: 'Inter', system-ui, -apple-system, sans-serif;
@@ -27,41 +29,42 @@
 }
 
 /*
- * Feature card tints for a #101820 background.
- * Each fill is the base navy nudged toward its hue (a ~10% lightness lift),
+ * Feature card tints for a #0e1713 background.
+ * Each fill is the base nudged toward its hue (a ~10% lightness lift),
  * so the grid reads as one family. The icon circle carries the saturation.
  */
-.tint-blue    { --tint-bg: #16232f; --tint-icon: #4a9eff; }
-.tint-green   { --tint-bg: #14241f; --tint-icon: #3ecf8e; }
-.tint-purple  { --tint-bg: #1d1b2e; --tint-icon: #9b7dff; }
-.tint-cyan    { --tint-bg: #12242b; --tint-icon: #38bdf8; }
-.tint-neutral { --tint-bg: #1b2530; --tint-icon: #8b97a5; }
-.tint-amber   { --tint-bg: #241f18; --tint-icon: #e8a33d; }
-.tint-rose    { --tint-bg: #2a1d1e; --tint-icon: #f2827f; }
+.tint-blue    { --tint-bg: #13202a; --tint-icon: #4a9eff; }
+.tint-green   { --tint-bg: #12231b; --tint-icon: #3ecf8e; }
+.tint-purple  { --tint-bg: #1a1d27; --tint-icon: #9b7dff; }
+.tint-cyan    { --tint-bg: #11222a; --tint-icon: #38bdf8; }
+.tint-neutral { --tint-bg: #18231e; --tint-icon: #8b97a5; }
+.tint-amber   { --tint-bg: #221f15; --tint-icon: #e8a33d; }
+.tint-rose    { --tint-bg: #261c1c; --tint-icon: #f2827f; }
 
 /* Light theme -- toggled via [data-theme="light"] on <html> by useTheme.js.
-   Same amber/teal brand accents throughout; only the base surfaces and
+   Same jade/sky brand accents throughout; only the base surfaces and
    text flip. Every component already reads these as var(--x), so nothing
    else needs to change for the toggle to work everywhere at once. */
 :root[data-theme="light"] {
-  --bg: #faf8f4;
+  --bg: #f6faf7;
   --surface: #ffffff;
-  --surface-alt: #f4f1ea;
-  --pill: #eeeae1;
-  --pill-active: #e2ddd0;
-  --border: #e5e0d3;
+  --surface-alt: #edf5f0;
+  --pill: #e4efe8;
+  --pill-active: #d5e6dc;
+  --border: #dbe8e0;
 
-  --text: #1c1810;
-  --text-muted: #6f6656;
-  --text-placeholder: #a89f8c;
+  --text: #0f1c15;
+  --text-muted: #5a6b61;
+  --text-placeholder: #95a69c;
 
-  /* Deepened slightly from the dark-mode amber/teal so they keep enough
-     contrast against a white/cream background instead of a navy one. */
-  --accent: #c27f1e;
-  --accent-text: #1c1810;
-  --accent-glow: rgba(194, 127, 30, 0.14);
+  /* Deepened from the dark-mode jade/sky so they keep enough contrast
+     against a white background instead of a dark one. */
+  --accent: #0f8a5f;
+  --accent-text: #ffffff;
+  --accent-glow: rgba(15, 138, 95, 0.14);
 
-  --teal: #1f9d8f;
+  --live: #2563eb;
+  --live-glow: 37, 99, 235;
   --danger: #c94c36;
 
   color-scheme: light;
@@ -119,7 +122,7 @@ button {
 button:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--teal);
+  outline: 2px solid var(--live);
   outline-offset: 2px;
 }
 

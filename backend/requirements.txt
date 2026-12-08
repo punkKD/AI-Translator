@@ -5,6 +5,13 @@ pydantic>=2.7
 # Translation + vision
 cohere>=5.13
 
+# Local OCR for image translation -- runs on CPU, strong CJK support.
+# paddleocr>=2.7
+# paddlepaddle>=2.6
+
+# Local image compression before storage (resize + WebP re-encode).
+Pillow>=10.0
+
 # Fast local language detection (replaces the LLM-based detector)
 langdetect>=1.0.9
 

@@ -63,6 +63,7 @@ from functions.speechToText import transcribe_pcm
 from functions.textTranslator import translate_speech
 from functions.storage import record_translation
 from functions.translationMemory import get_memory
+from functions.glossary import find_matches, exact_match as glossary_exact_match
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +102,10 @@ async def realtime_ws(ws: WebSocket) -> None:
     buffer = AudioBuffer()
     transcribe_lock = asyncio.Lock()
     pending: set = set()
+    # Turn ids whose final result has already been sent. An interim
+    # (10s-mark) task for the same turn can finish AFTER the final one --
+    # its translation call is slower, say -- and must not overwrite it.
+    finalized_turns: set[int] = set()
 
     active_turn_id: int | None = None
     # Offset (seconds into the recording) at which the CURRENT utterance's
@@ -143,7 +148,7 @@ async def realtime_ws(ws: WebSocket) -> None:
                     transcribe_pcm, audio, config.whisper_language()
                 )
 
-            if not text:
+            if not text or (not is_final and turn_id in finalized_turns):
                 return
 
             await ws.send_json(
@@ -159,22 +164,52 @@ async def realtime_ws(ws: WebSocket) -> None:
             )
 
             if config.mode == "dictation":
+                if is_final:
+                    finalized_turns.add(turn_id)
                 return
 
+            from_memory = from_glossary = False
+            glossary_matches = []
+            forced = None if detected == config.target_lang else glossary_exact_match(
+                text, detected, config.target_lang, config.context
+            )
             if detected == config.target_lang:
                 translated = text
+            elif forced is not None:
+                # The whole utterance is one glossary term -- answered
+                # directly, no translation call.
+                translated, from_glossary = forced, True
             else:
-                # Check memory BEFORE calling Cohere: repeated or common
-                # phrases are served instantly at zero API cost, instead
-                # of calling the model unconditionally for every utterance.
-                hit = get_memory().lookup(text, detected, config.target_lang, config.context)
+                # Check memory BEFORE calling Cohere -- mirrors main.py's
+                # text-translate endpoint exactly, which realtimeSocket.py
+                # never did before this: every utterance called the API
+                # unconditionally, even for a phrase already translated a
+                # hundred times before. Glossary matches bypass memory
+                # entirely in both directions, same reasoning as main.py:
+                # a glossary rule added or changed after a phrase was
+                # cached shouldn't be silently overridden by a stale
+                # memory hit, and a glossary-forced result shouldn't
+                # itself get written into memory as if it were an
+                # ordinary translation.
+                # When a glossary rule applies, only a user-verified memory
+                # entry is trusted (an unverified one may predate the rule).
+                glossary_matches = find_matches(text, detected, config.target_lang, config.context)
+                hit = get_memory().lookup(
+                    text, detected, config.target_lang, config.context,
+                    verified_only=bool(glossary_matches),
+                )
 
                 if hit is not None:
-                    translated = hit.translated_text
+                    translated, from_memory = hit.translated_text, True
                 else:
                     translated = await asyncio.to_thread(
                         translate_speech, text, detected, config.target_lang, config.context
                     )
+
+            if not is_final and turn_id in finalized_turns:
+                return  # the final result overtook this interim one
+            if is_final:
+                finalized_turns.add(turn_id)
 
             await ws.send_json(
                 {"type": "translation", "id": turn_id, "text": translated, "final": is_final}
@@ -201,8 +236,11 @@ async def realtime_ws(ws: WebSocket) -> None:
                     channel="realtime",
                     confidence=confidence,
                     device_id=config.device_id,
+                    from_memory=from_memory,
+                    from_glossary=from_glossary,
+                    glossary_applied=bool(glossary_matches),
                 )
-                get_memory().add(record)
+                get_memory().add(record)  # the index itself skips memory repeats and glossary results
 
         except WebSocketDisconnect:
             pass

@@ -24,7 +24,7 @@ function apply(value) {
   // Keep the browser chrome (Android status bar / task switcher color) in
   // sync with the active theme, not just the page content.
   const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', value === 'light' ? '#faf8f4' : '#101820')
+  if (meta) meta.setAttribute('content', value === 'light' ? '#f6faf7' : '#0e1713')
 }
 
 // Apply immediately (not just inside a component's onMounted) so the

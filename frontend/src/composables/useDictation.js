@@ -56,14 +56,19 @@ export function useDictation(t) {
         break
 
       case 'transcript': {
-        // Dictation mode's transcript events are per-utterance (VAD-based),
-        // so each one is a new finished chunk to append -- unlike realtime's
-        // interim/final split, there is no "replace" here, since the point
-        // is to build up the growing sentence, not preview a translation.
-        const separator = baseText && !baseText.endsWith(' ') ? ' ' : ''
-        baseText = `${baseText}${separator}${msg.text}`
-        t.sourceText.value = baseText
-        isTranscribing.value = false
+        // The server sends interim transcripts (final: false) every 10s
+        // during a long utterance, then a final one for the same turn. Only
+        // final text is committed to baseText; an interim one is shown
+        // after it and replaced by the next update, so a long sentence
+        // isn't appended twice.
+        const joinTo = (base, text) => (base && !base.endsWith(' ') ? `${base} ${text}` : `${base}${text}`)
+        if (msg.final === false) {
+          t.sourceText.value = joinTo(baseText, msg.text)
+        } else {
+          baseText = joinTo(baseText, msg.text)
+          t.sourceText.value = baseText
+          isTranscribing.value = false
+        }
         break
       }
 
@@ -99,7 +104,9 @@ export function useDictation(t) {
     // finished yet.
     periodicTimer = setInterval(() => {
       if (t.sourceText.value.trim() && !t.isLoading.value) {
-        t.translate()
+        // preview: not saved to history or translation memory -- only the
+        // final translate() in stop() is.
+        t.translate({ preview: true })
       }
     }, 10_000)
   }

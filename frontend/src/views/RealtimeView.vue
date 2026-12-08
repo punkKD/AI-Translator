@@ -219,7 +219,7 @@ onUnmounted(() => {
 }
 
 .icon-btn.on {
-  color: var(--teal);
+  color: var(--live);
 }
 
 .controls {
@@ -245,7 +245,7 @@ onUnmounted(() => {
 }
 
 .empty-icon {
-  color: var(--teal);
+  color: var(--live);
   opacity: 0.55;
 }
 
@@ -279,7 +279,7 @@ onUnmounted(() => {
 }
 
 .turn.ongoing {
-  border-color: var(--teal);
+  border-color: var(--live);
 }
 
 .turn-live-tag {
@@ -288,14 +288,14 @@ onUnmounted(() => {
   gap: 6px;
   margin: 8px 0 0;
   font-size: 12px;
-  color: var(--teal);
+  color: var(--live);
 }
 
 .live-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--teal);
+  background: var(--live);
   animation: pulse 1.1s ease-in-out infinite;
 }
 
@@ -346,7 +346,7 @@ onUnmounted(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--teal);
+  background: var(--live);
   animation: pulse 1.1s ease-in-out infinite;
 }
 .dots i:nth-child(2) { animation-delay: 0.15s; }
@@ -387,7 +387,7 @@ onUnmounted(() => {
 }
 
 .status.live {
-  color: var(--teal);
+  color: var(--live);
 }
 
 .clear-btn {
@@ -414,7 +414,7 @@ onUnmounted(() => {
 }
 
 .mic-large.live {
-  background: var(--teal);
+  background: var(--live);
   color: #0b1218;
 }
 
@@ -428,8 +428,8 @@ onUnmounted(() => {
 }
 
 @keyframes ripple {
-  0% { box-shadow: 0 0 0 0 rgba(79, 209, 197, 0.45); }
-  70% { box-shadow: 0 0 0 20px rgba(79, 209, 197, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(79, 209, 197, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(var(--live-glow), 0.45); }
+  70% { box-shadow: 0 0 0 20px rgba(var(--live-glow), 0); }
+  100% { box-shadow: 0 0 0 0 rgba(var(--live-glow), 0); }
 }
 </style>

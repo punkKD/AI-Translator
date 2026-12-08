@@ -33,10 +33,12 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
+from pydantic import BaseModel
 
-from functions.storage import iter_records, delete_record, clear_channel, get_record
+from functions.storage import iter_records, delete_record, clear_channel, get_record, update_record
 from functions import sessions
 from functions.audioStore import audio_path_for, AUDIO_DIR
+from functions.translationMemory import get_memory
 
 router = APIRouter(prefix="/translate/history")
 
@@ -116,6 +118,43 @@ def export_text_record(record_id: str, device_id: Optional[str] = None):
     )
 
 
+class TextRecordUpdate(BaseModel):
+    device_id: Optional[str] = None
+    # True = "this translation is correct"; False = withdraw that.
+    verified: Optional[bool] = None
+    # A corrected translation. Saving one also marks the record verified --
+    # the user just wrote it, so it's the best-known answer for this text.
+    translated_text: Optional[str] = None
+
+
+@router.patch("/text/{record_id}")
+def update_text_record(record_id: str, body: TextRecordUpdate):
+    """Verify or correct a translation. Verified records are what
+    translation memory prefers, so the next time this text (or a safely
+    near-identical one) is translated, the confirmed or corrected version
+    is reused instead of asking the AI again."""
+    record = _owned_or_404(get_record(record_id), body.device_id, "Record not found")
+
+    updates: dict = {}
+    corrected = (body.translated_text or "").strip()
+    if corrected and corrected != record.get("translated_text"):
+        # Keep what the machine first produced, for comparing later.
+        updates["machine_translation"] = record.get("machine_translation") or record.get("translated_text", "")
+        updates["translated_text"] = corrected
+        updates["edited"] = True
+        updates["verified"] = True
+    if body.verified is not None and "verified" not in updates:
+        updates["verified"] = body.verified
+    if not updates:
+        return record
+
+    updated = update_record(record_id, updates, device_id=body.device_id)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Record not found")
+    get_memory().invalidate()  # memory re-reads, picking up the new status
+    return updated
+
+
 @router.delete("/text/{record_id}")
 def delete_text_record(record_id: str, device_id: Optional[str] = None):
     found, audio_filename = delete_record(record_id, device_id=device_id)
@@ -123,6 +162,7 @@ def delete_text_record(record_id: str, device_id: Optional[str] = None):
         raise HTTPException(status_code=404, detail="Record not found")
     if audio_filename:
         (AUDIO_DIR / audio_filename).unlink(missing_ok=True)
+    get_memory().invalidate()  # stop serving the deleted translation
     return {"deleted": True}
 
 
@@ -136,6 +176,8 @@ def clear_text_history(device_id: Optional[str] = None):
     removed_count, removed_audio = clear_channel("text", device_id=device_id)
     for filename in removed_audio:
         (AUDIO_DIR / filename).unlink(missing_ok=True)
+    if removed_count:
+        get_memory().invalidate()
     return {"deleted": removed_count}
 
 

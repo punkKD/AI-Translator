@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { labelFor } from '../constants/languages'
 import { useDeviceId } from '../composables/useDeviceId'
+import VerifyBar from './VerifyBar.vue'
 
 const deviceId = useDeviceId()
 const props = defineProps({
@@ -126,7 +127,19 @@ onMounted(load)
       <div class="content-card">
         <span class="content-label">Translation</span>
         <p class="content-text">{{ record.translated_text }}</p>
+        <p v-if="record.edited && record.machine_translation" class="machine-text">
+          Originally: {{ record.machine_translation }}
+        </p>
       </div>
+
+      <VerifyBar
+        :record-id="recordId"
+        :text="record.translated_text"
+        :verified="Boolean(record.verified)"
+        :from-memory="Boolean(record.from_memory)"
+        :from-glossary="Boolean(record.from_glossary)"
+        @updated="record = $event"
+      />
 
       <div v-if="record.translator_notes" class="content-card muted">
         <span class="content-label">Translator's notes</span>
@@ -161,6 +174,13 @@ onMounted(load)
 </template>
 
 <style scoped>
+.machine-text {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
 .detail {
   display: flex;
   flex-direction: column;

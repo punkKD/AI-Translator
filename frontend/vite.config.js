@@ -12,8 +12,8 @@ export default defineConfig({
         name: 'KD Translate',
         short_name: 'KD Translate',
         description: 'Translate text, images and live speech across languages.',
-        theme_color: '#101820',
-        background_color: '#101820',
+        theme_color: '#0e1713',
+        background_color: '#0e1713',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
@@ -31,7 +31,7 @@ export default defineConfig({
       },
       workbox: {
         // Never cache API calls - translations must always reach the server.
-        navigateFallbackDenylist: [/^\/translate/],
+        navigateFallbackDenylist: [/^\/translate/, /^\/dishes/, /^\/detect-regions/],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/,
@@ -54,6 +54,20 @@ export default defineConfig({
         target: 'http://localhost:8000',
         changeOrigin: true,
         ws: true,
+      },
+      // The menu-browser page's dish listing -- added later than
+      // /translate and easy to miss here since it isn't under that
+      // prefix. Without this, local dev 404s on it while production
+      // (one container serving both API and built frontend) works fine.
+      '/dishes': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
+      // Same reasoning as /dishes above -- not under /translate, so
+      // needs its own proxy entry or local dev 404s on it specifically.
+      '/detect-regions': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
       },
     },
   },

@@ -15,9 +15,8 @@ corpus grows:
 
 Output is a JSON lexicon: for each source word, its most likely target
 translations with a learned probability. This is useful on its own (a
-reference for consistent terminology, a consistency-checking tool) even
-before any future model-training ambition -- and it needs volume to mean
-anything. With only
+data-driven glossary, a consistency-checking tool) even before any future
+model-training ambition -- and it needs volume to mean anything. With only
 a handful of sentence pairs the numbers are noise; expect this to become
 genuinely informative somewhere in the low thousands of pairs for a given
 language pair + context bucket. Below that, treat the output as a preview

@@ -61,8 +61,8 @@ const emit = defineEmits(['update:modelValue', 'mic'])
 }
 
 .input-card.recording {
-  border-color: var(--teal);
-  box-shadow: 0 0 0 4px rgba(79, 209, 197, 0.14);
+  border-color: var(--live);
+  box-shadow: 0 0 0 4px rgba(var(--live-glow), 0.14);
 }
 
 .text-area {
@@ -107,7 +107,7 @@ const emit = defineEmits(['update:modelValue', 'mic'])
 }
 
 .mic-btn.live {
-  background: var(--teal);
+  background: var(--live);
   color: #0b1218;
   animation: pulse-ring 1.6s ease-out infinite;
 }
@@ -118,9 +118,9 @@ const emit = defineEmits(['update:modelValue', 'mic'])
 }
 
 @keyframes pulse-ring {
-  0% { box-shadow: 0 0 0 0 rgba(79, 209, 197, 0.4); }
-  70% { box-shadow: 0 0 0 12px rgba(79, 209, 197, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(79, 209, 197, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(var(--live-glow), 0.4); }
+  70% { box-shadow: 0 0 0 12px rgba(var(--live-glow), 0); }
+  100% { box-shadow: 0 0 0 0 rgba(var(--live-glow), 0); }
 }
 
 /* Same dot-loader language as OutputCard, so "processing" looks consistent
@@ -138,7 +138,7 @@ const emit = defineEmits(['update:modelValue', 'mic'])
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--teal);
+  background: var(--live);
   animation: pulse-dot 1.1s ease-in-out infinite;
 }
 .dot:nth-child(2) { animation-delay: 0.15s; }

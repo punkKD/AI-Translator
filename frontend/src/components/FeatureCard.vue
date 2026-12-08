@@ -82,10 +82,16 @@ defineEmits(['select'])
 
 .title {
   font-family: var(--font-display);
-  font-size: 15.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text);
   line-height: 1.25;
+}
+
+@media (max-width: 480px) {
+  .title {
+    font-size: 11px; /* or whatever fits your card's actual width */
+  }
 }
 
 .description {

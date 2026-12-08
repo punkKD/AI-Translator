@@ -52,6 +52,9 @@ def record_translation(
     from_memory: bool = False,
     audio_filename: Optional[str] = None,
     device_id: Optional[str] = None,
+    verified: bool = False,
+    glossary_applied: bool = False,
+    from_glossary: bool = False,
 ) -> dict:
     """Append one translation event. Returns the record actually written.
 
@@ -85,6 +88,15 @@ def record_translation(
         "from_memory": from_memory,
         "audio_filename": audio_filename,
         "device_id": device_id,
+        # True once the user confirmed (or corrected) this translation --
+        # translation memory prefers verified entries over raw AI output.
+        "verified": verified,
+        # A glossary rule shaped this translation. Kept out of translation
+        # memory unless verified, so editing/removing the rule later can't
+        # leave a stale forced translation being reused.
+        "glossary_applied": glossary_applied,
+        # Answered straight from the glossary (the whole input was a term).
+        "from_glossary": from_glossary,
     }
 
     line = json.dumps(record, ensure_ascii=False) + "\n"
@@ -216,6 +228,34 @@ def get_record(record_id: str) -> Optional[dict]:
     enforce per-device access should check the returned record's
     "device_id" field themselves against the requester's own id."""
     return next((r for r in iter_records() if r.get("id") == record_id), None)
+
+
+def update_record(record_id: str, updates: dict, device_id: Optional[str] = None) -> Optional[dict]:
+    """Applies updates to one record in place (rewriting its day-file).
+    Returns the updated record, or None if it doesn't exist or -- when
+    device_id is given -- belongs to a different device."""
+    if not DATA_DIR.exists():
+        return None
+
+    with _write_lock:
+        for path in DATA_DIR.glob("*/*.jsonl"):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for i, line in enumerate(lines):
+                if record_id not in line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if record.get("id") != record_id:
+                    continue
+                if device_id is not None and record.get("device_id") != device_id:
+                    return None
+                record.update(updates)
+                lines[i] = json.dumps(record, ensure_ascii=False)
+                path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                return record
+    return None
 
 
 def delete_record(record_id: str, device_id: Optional[str] = None) -> tuple[bool, Optional[str]]:

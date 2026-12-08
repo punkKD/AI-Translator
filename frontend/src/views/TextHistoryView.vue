@@ -1,4 +1,5 @@
 <script setup>
+import { useBackLayer } from '../composables/useBackNavigation'
 import { ref, onMounted } from 'vue'
 import { labelFor } from '../constants/languages'
 import { useDeviceId } from '../composables/useDeviceId'
@@ -11,6 +12,8 @@ const records = ref([])
 const isLoading = ref(true)
 const errorMessage = ref('')
 const openRecordId = ref(null)
+// Device Back closes the open record and returns to the list.
+useBackLayer(() => openRecordId.value, () => { openRecordId.value = null })
 const isClearing = ref(false)
 
 async function load() {
@@ -222,7 +225,7 @@ onMounted(load)
   height: 16px;
   border-radius: 999px;
   background: var(--pill);
-  color: var(--teal);
+  color: var(--live);
 }
 
 .dot {

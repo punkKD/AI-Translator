@@ -1,12 +1,33 @@
+# Dependencies / build output
 node_modules/
 frontend/dist/
 frontend/dev-dist/
+.venv/
+
+# Python cache
 __pycache__/
 *.pyc
-.venv/
+
+# Secrets
 .env
+
+# Models
 models/
-# Real user data: translation history, realtime session audio/metadata --
-# never belongs in git.
+
+# Local notes
+INTEGRATION_NOTES.md
+
+# Glossary data -- kept on the server, never in git
+glossary.json
+**/glossary*.json
+
+# Runtime data & caches (translation log, sessions, audio, images, dish/place caches)
 data/
-*.save
+dish_cache.json
+place_cache.json
+*.jsonl
+*.wav
+
+# Archives / backups
+*.zip
+*.bundle

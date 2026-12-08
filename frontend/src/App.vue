@@ -1,35 +1,45 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import HomeView from './views/HomeView.vue'
 import TextTranslateView from './views/TextTranslateView.vue'
 import RealtimeView from './views/RealtimeView.vue'
+import ImageTranslateView from './views/ImageTranslateView.vue'
+import MenuBrowserView from './views/MenuBrowserView.vue'
 import TextHistoryView from './views/TextHistoryView.vue'
 import RealtimeHistoryView from './views/RealtimeHistoryView.vue'
 import { useTranslate } from './composables/useTranslate'
+import { pushLayer, goBack } from './composables/useBackNavigation'
 
 // One shared translate state instance, passed into whichever view is active.
 // This keeps the selected languages consistent as you move between screens.
 const t = useTranslate()
 
-const currentView = ref('home')
+// Screens visited, oldest first. Each screen opened on top of Home is a
+// back-navigation layer, so the device Back button returns to the
+// previous screen (e.g. History -> Text -> Home) instead of exiting.
+const viewStack = ref(['home'])
+const currentView = computed(() => viewStack.value[viewStack.value.length - 1])
 const handoffText = ref('')
-// Which screen a history page should return to on "back" -- 'text' or
-// 'realtime' -- rather than always dropping back to Home.
-const historyReturnTo = ref('home')
 
 function navigate(view, text = '') {
   handoffText.value = text
-  currentView.value = view
+  viewStack.value = [...viewStack.value, view]
+  pushLayer(() => {
+    viewStack.value = viewStack.value.slice(0, -1)
+    handoffText.value = ''
+  })
 }
 
 function openHistory(from) {
-  historyReturnTo.value = from
-  currentView.value = from === 'text' ? 'text-history' : 'realtime-history'
+  navigate(from === 'text' ? 'text-history' : 'realtime-history')
 }
 
-function goHome() {
-  currentView.value = 'home'
-  handoffText.value = ''
+// On-screen back arrows behave exactly like the device Back button.
+function back() {
+  goBack(() => {
+    viewStack.value = ['home']
+    handoffText.value = ''
+  })
 }
 </script>
 
@@ -47,7 +57,7 @@ function goHome() {
       v-else-if="currentView === 'text'"
       :t="t"
       :initial-text="handoffText"
-      @back="goHome"
+      @back="back"
       @navigate="navigate"
       @open-history="openHistory('text')"
     />
@@ -55,19 +65,30 @@ function goHome() {
     <RealtimeView
       v-else-if="currentView === 'realtime'"
       :t="t"
-      @back="goHome"
+      @back="back"
       @open-history="openHistory('realtime')"
+    />
+
+    <ImageTranslateView
+      v-else-if="currentView === 'image'"
+      @back="back"
+      @navigate="navigate"
+    />
+
+    <MenuBrowserView
+      v-else-if="currentView === 'menu'"
+      @back="back"
     />
 
     <TextHistoryView
       v-else-if="currentView === 'text-history'"
-      @back="currentView = historyReturnTo"
+      @back="back"
       @reuse="navigate('text', $event)"
     />
 
     <RealtimeHistoryView
       v-else-if="currentView === 'realtime-history'"
-      @back="currentView = historyReturnTo"
+      @back="back"
     />
   </div>
 </template>

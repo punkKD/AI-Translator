@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue'
 import LanguageBar from '../components/LanguageBar.vue'
 import TranslateInput from '../components/TranslateInput.vue'
 import OutputCard from '../components/OutputCard.vue'
+import VerifyBar from '../components/VerifyBar.vue'
 import SettingSelect from '../components/SettingSelect.vue'
 import { useDictation } from '../composables/useDictation'
 import { labelFor } from '../constants/languages'
@@ -85,6 +86,17 @@ async function runTranslate() {
         :text="t.translatedText.value"
         :is-loading="t.isLoading.value"
         placeholder="Translation appears here"
+      />
+
+      <VerifyBar
+        v-if="t.translatedText.value && !t.isLoading.value"
+        :record-id="t.recordId.value"
+        :text="t.translatedText.value"
+        :verified="t.verified.value"
+        :from-memory="t.fromMemory.value"
+        :from-glossary="t.fromGlossary.value"
+        :from-verified-memory="t.fromVerifiedMemory.value"
+        @updated="t.applyRecordUpdate"
       />
 
       <OutputCard

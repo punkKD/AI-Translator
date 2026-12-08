@@ -11,6 +11,7 @@ services:
       - "8000:8000"
     environment:
       - COHERE_API_KEY=${COHERE_API_KEY}
+      - DEEPL_API_KEY=${DEEPL_API_KEY:-}
       - WHISPER_MODEL=base        # tiny | base | small | medium
       - WHISPER_COMPUTE_TYPE=int8
       - OMP_NUM_THREADS=4         # set to your NAS core count

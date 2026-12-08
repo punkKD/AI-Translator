@@ -18,8 +18,8 @@
 	# its own -- Caddy needs to be told explicitly what to substitute in
 	# place of the internal address it would otherwise fall back to.
 	# Confirmed working via debug log: identifier correctly resolves to
-	# 192.168.1.100 and the matching certificate is found.
-	default_sni 192.168.1.100
+	# 192.168.1.234 and the matching certificate is found.
+	default_sni 192.168.1.234
 	servers {
 		protocols h1 h2
 	}
@@ -36,10 +36,10 @@
 # certificate for -- a bare ":443" with no name gives it nothing to issue a
 # cert for at startup (cert cache stays empty, every connection fails the
 # same way regardless of what you connect through). List every address
-# you'll actually connect via, comma-separated. Replace 192.168.1.100 if
+# you'll actually connect via, comma-separated. Replace 192.168.1.234 if
 # your NAS's LAN IP is different or ever changes -- consider setting a
 # DHCP reservation for it in your router so this stays correct long-term.
-localhost, 192.168.1.100:443 {
+localhost, 192.168.1.234:443 {
 
 	tls internal
 

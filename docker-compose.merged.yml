@@ -1,0 +1,159 @@
+# Single compose file covering BOTH access methods: your home LAN
+# (self-signed cert, via Caddyfile) and Tailscale (trusted cert, via
+# Caddyfile.tailscale, reachable from anywhere). One shared backend serves
+# both -- see below for why that matters, not just for convenience.
+#
+#   docker compose up --build -d              # everything: LAN + Tailscale
+#   docker compose up -d kd-translate caddy    # LAN only
+#   docker compose up -d tailscale caddy-ts    # Tailscale only (kd-translate
+#                                               # must already be running --
+#                                               # add it to this list too if not)
+#
+# Why one shared backend instead of two separate containers (which the
+# previous two-file setup had): storage.py's write-locking only protects
+# against concurrent writes from multiple requests WITHIN one Python
+# process. It does nothing to stop two SEPARATE containers writing to the
+# same data/translations/*.jsonl file at the same moment, which could
+# genuinely corrupt a line. Running two full backend instances also loads
+# the Whisper model into memory twice for no reason. One shared
+# kd-translate container, with both Caddy instances reverse-proxying to
+# it, avoids both problems.
+#
+# Tailscale one-time setup before first bringing up the tailscale/caddy-ts
+# services (skip entirely if you only want the LAN deployment):
+#   1. Create a Tailscale account (free): https://tailscale.com
+#   2. In the admin console (https://login.tailscale.com/admin/machines),
+#      go to Settings > Keys, generate an auth key, and put it in .env:
+#        TS_AUTHKEY=tskey-auth-...
+#   3. In the admin console, go to DNS, and enable BOTH:
+#        - MagicDNS
+#        - HTTPS Certificates
+#   4. After `tailscale` is up, issue the certificate (one-time, manual):
+#        docker exec kd-tailscale mkdir -p /var/lib/tailscale/certs
+#        docker exec kd-tailscale tailscale cert \
+#          --cert-file=/var/lib/tailscale/certs/<hostname>.crt \
+#          --key-file=/var/lib/tailscale/certs/<hostname>.key \
+#          <hostname>
+#      (hostname shown by `docker exec kd-tailscale tailscale status`)
+
+services:
+  kd-translate:
+    build:
+      context: .
+      dockerfile: dockerfile
+    container_name: kd-translate
+    environment:
+      - COHERE_API_KEY=${COHERE_API_KEY}
+      - DEEPL_API_KEY=${DEEPL_API_KEY:-}
+      - GOOGLE_PLACES_API_KEY=${GOOGLE_PLACES_API_KEY:-}
+      - GOOGLE_VISION_API_KEY=${GOOGLE_VISION_API_KEY:-}
+      - WHISPER_MODEL=base
+      - WHISPER_COMPUTE_TYPE=int8
+      - OMP_NUM_THREADS=4
+    volumes:
+      - ./models:/app/models
+      - ./data:/app/data
+      # Covers image storage (IMAGE_STORE_DIR) and the dish/place caches
+      # (DISH_CACHE_PATH, PLACE_CACHE_PATH) too -- all default to paths
+      # under /app/data, already mounted above. No separate volume needed.
+    restart: unless-stopped
+    # Reachable two ways at once, which is why both a bridge-network
+    # attachment (implicit, via expose) AND a host-published port exist
+    # here simultaneously:
+    #   - LAN caddy reaches it as "kd-translate:8000" over Compose's
+    #     internal bridge network (unaffected by the change below).
+    #   - caddy-ts reaches it as "localhost:8000", because caddy-ts now
+    #     shares tailscale's network namespace, and tailscale runs on
+    #     network_mode: host (see that service for why) -- a
+    #     host-networked container can't resolve Compose's internal
+    #     "kd-translate" DNS name at all, since that only exists on the
+    #     bridge network, so it needs this published port instead.
+    #   127.0.0.1-only: never reachable from the LAN or the internet
+    #   directly, only from processes on the NAS's own network stack
+    #   (which is what host networking makes caddy-ts effectively become).
+    expose:
+      - "8000"
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  # ---------------------------------------------------------------- LAN --
+  caddy:
+    image: caddy:2-alpine
+    container_name: kd-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+      # If startup fails with "address already in use" on 443: many NAS
+      # OSes (UGOS Pro included) already run their own admin interface on
+      # that port. Change the LEFT side of the mapping instead, e.g.
+      # "8443:443", and access via https://<nas-ip>:8443 -- HTTPS on a
+      # non-standard port still counts as a secure context. Check what's
+      # holding a port with: sudo lsof -i :443
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - kd-translate
+    restart: unless-stopped
+
+  # ----------------------------------------------------------- Tailscale --
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: kd-tailscale
+    hostname: kd-translate
+    # Confirmed via direct testing: a plain `docker run --network=host`
+    # Tailscale container connected successfully, while this service on
+    # Compose's normal bridge network consistently failed with
+    # "fetch control key: ... context canceled" -- outbound HTTPS/DNS from
+    # bridged containers is broken or blocked on this NAS specifically.
+    # Host networking bypasses Docker's bridge/NAT layer entirely, using
+    # the NAS's own network stack directly, which is why it works.
+    #
+    # Tradeoff: a host-networked container can't resolve Compose's
+    # internal service-name DNS (like "kd-translate") at all, since that
+    # only exists on the bridge network. caddy-ts, which shares this
+    # network namespace below, reaches kd-translate via the published
+    # 127.0.0.1:8000 port instead -- see kd-translate's ports: comment.
+    network_mode: host
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=false
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    restart: unless-stopped
+
+  caddy-ts:
+    image: caddy:2-alpine
+    container_name: kd-caddy-ts
+    # Shares the tailscale container's network stack entirely, which is
+    # what gives this Caddy instance a real Tailscale hostname directly.
+    # It also means caddy-ts reaches kd-translate the same way tailscale
+    # itself does -- via whatever network tailscale is attached to, which
+    # is the same default Compose network kd-translate is on, since
+    # neither service overrides its network config. That's what lets
+    # "kd-translate:8000" resolve correctly for this Caddy instance too.
+    network_mode: "service:tailscale"
+    volumes:
+      - ./Caddyfile.tailscale:/etc/caddy/Caddyfile:ro
+      - caddy_data_ts:/data
+      - caddy_config_ts:/config
+      # Shared with the tailscale service so this Caddy can read the
+      # certificate `tailscale cert` writes there.
+      - tailscale-state:/var/lib/tailscale:ro
+    depends_on:
+      - tailscale
+      - kd-translate
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
+  caddy_data_ts:
+  caddy_config_ts:
+  tailscale-state:

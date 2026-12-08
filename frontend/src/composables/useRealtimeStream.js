@@ -28,6 +28,9 @@ export function useRealtimeStream() {
 
   function upsertTurn(id, patch) {
     const existing = turns.value.find((t) => t.id === id)
+    // A slow interim (10s-mark) result can arrive after the final one for
+    // the same turn; never let it overwrite the finished translation.
+    if (existing?.finalized && patch.finalized === false) return
     if (existing) {
       Object.assign(existing, patch)
       turns.value = [...turns.value]

@@ -44,6 +44,7 @@ services:
     container_name: kd-translate
     environment:
       - COHERE_API_KEY=${COHERE_API_KEY}
+      - DEEPL_API_KEY=${DEEPL_API_KEY:-}
       - WHISPER_MODEL=base
       - WHISPER_COMPUTE_TYPE=int8
       - OMP_NUM_THREADS=4

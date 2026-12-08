@@ -22,6 +22,13 @@ export function useTranslate() {
   const detectedLangCandidates = ref([])
   const translatedText = ref('')
   const translatorNotes = ref('')
+  // Where this result came from, and the history record behind it (what
+  // the Correct/Edit controls update).
+  const recordId = ref(null)
+  const fromMemory = ref(false)
+  const fromGlossary = ref(false)
+  const verified = ref(false)
+  const fromVerifiedMemory = ref(false)
 
   const isLoading = ref(false)
   const errorMessage = ref('')
@@ -30,6 +37,7 @@ export function useTranslate() {
     if (sourceLang.value === 'auto') return
     ;[sourceLang.value, targetLang.value] = [targetLang.value, sourceLang.value]
     ;[sourceText.value, translatedText.value] = [translatedText.value, sourceText.value]
+    clearResultMeta() // the swapped-in text is no longer that record's translation
   }
 
   function reset() {
@@ -39,9 +47,24 @@ export function useTranslate() {
     translatedText.value = ''
     translatorNotes.value = ''
     errorMessage.value = ''
+    clearResultMeta()
   }
 
-  async function translate({ audioId = null } = {}) {
+  function clearResultMeta() {
+    recordId.value = null
+    fromMemory.value = false
+    fromGlossary.value = false
+    verified.value = false
+    fromVerifiedMemory.value = false
+  }
+
+  /** Apply a record returned by PATCH /translate/history/text/{id}. */
+  function applyRecordUpdate(record) {
+    translatedText.value = record.translated_text ?? translatedText.value
+    verified.value = Boolean(record.verified)
+  }
+
+  async function translate({ audioId = null, preview = false } = {}) {
     errorMessage.value = ''
 
     if (!sourceText.value.trim()) {
@@ -52,6 +75,7 @@ export function useTranslate() {
     isLoading.value = true
     translatedText.value = ''
     translatorNotes.value = ''
+    clearResultMeta()
 
     try {
       const res = await fetch('/translate/text', {
@@ -64,6 +88,7 @@ export function useTranslate() {
           context: context.value,
           audio_id: audioId,
           device_id: deviceId,
+          preview,
         }),
       })
 
@@ -77,6 +102,11 @@ export function useTranslate() {
       detectedLangCandidates.value = data.detected_lang_candidates ?? []
       translatedText.value = data.translated_text ?? ''
       translatorNotes.value = data.translator_notes ?? ''
+      recordId.value = data.record_id ?? null
+      fromMemory.value = Boolean(data.from_memory)
+      fromGlossary.value = Boolean(data.from_glossary)
+      verified.value = Boolean(data.verified)
+      fromVerifiedMemory.value = Boolean(data.from_verified_memory)
 
       return {
         sourceText: sourceText.value,
@@ -99,6 +129,12 @@ export function useTranslate() {
     detectedLangCandidates,
     translatedText,
     translatorNotes,
+    recordId,
+    fromMemory,
+    fromGlossary,
+    verified,
+    fromVerifiedMemory,
+    applyRecordUpdate,
     isLoading,
     errorMessage,
     translate,
