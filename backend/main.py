@@ -26,6 +26,7 @@ from functions.dishStore import (
     clear_dish_cache,
 )
 from functions import enrichment, deeplClient
+from functions import sentenceCheck as sentence_check
 import base64
 import tempfile
 import cohere
@@ -841,6 +842,67 @@ def translate_regions(req: TranslateRegionsRequest) -> TranslateRegionsResponse:
         raise HTTPException(status_code=500, detail=str(e))
 
     return TranslateRegionsResponse(results=results)
+
+
+class CheckRequest(BaseModel):
+    text: str
+    # The language the sentence is written in -- normally the one being
+    # spoken on the trip. "auto" detects it.
+    lang: str = "auto"
+    explain_lang: str = "en"  # language of the explanations
+    context: str = "General"
+    formality: Optional[str] = None  # "formal" / "casual" to aim for that register
+
+
+class CheckChange(BaseModel):
+    from_text: str
+    to_text: str
+    why: str
+
+
+class CheckAlternative(BaseModel):
+    text: str
+    note: str
+
+
+class CheckResponse(BaseModel):
+    lang: str
+    verdict: str  # natural | understandable | wrong
+    corrected: str
+    meaning: str
+    register: str
+    changes: list[CheckChange]
+    alternatives: list[CheckAlternative]
+
+
+@app.post("/translate/check", response_model=CheckResponse)
+def check_my_sentence(req: CheckRequest) -> CheckResponse:
+    """Check my sentence: the learner wrote it in the local language; send
+    back the natural version, what theirs actually says, and why. Not
+    logged to history or translation memory -- it isn't a translation."""
+    lang = req.lang
+    if not lang or lang == "auto":
+        lang, _ = detect_language(req.text)
+    try:
+        result = sentence_check.check_sentence(
+            req.text, lang, req.explain_lang or "en", req.context,
+            req.formality if req.formality in ("formal", "casual") else None,
+        )
+    except sentence_check.CheckError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except cohere.errors.TooManyRequestsError:
+        raise HTTPException(status_code=429, detail="The checker is rate-limited right now. Please wait a moment and try again.")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    return CheckResponse(
+        lang=lang,
+        verdict=result["verdict"],
+        corrected=result["corrected"],
+        meaning=result["meaning"],
+        register=result["register"],
+        changes=[CheckChange(from_text=c["from"], to_text=c["to"], why=c["why"]) for c in result["changes"]],
+        alternatives=[CheckAlternative(**a) for a in result["alternatives"]],
+    )
 
 
 class DocumentTranslateRequest(BaseModel):

@@ -7,6 +7,7 @@ import VerifyBar from '../components/VerifyBar.vue'
 import SettingSelect from '../components/SettingSelect.vue'
 import FormalitySelect from '../components/FormalitySelect.vue'
 import ResultTools from '../components/ResultTools.vue'
+import CheckPanel from '../components/CheckPanel.vue'
 import { useDictation } from '../composables/useDictation'
 import { labelFor } from '../constants/languages'
 
@@ -33,6 +34,14 @@ const alternateLangs = computed(() =>
 // tap the strip to edit, or "New" to start over. Editing brings the full
 // input (and its settings) back.
 const editing = ref(!props.t.translatedText.value)
+
+// Translate (do it for me) or Check (I wrote it, is it right?).
+const MODE_KEY = 'kd-text-mode'
+const mode = ref(localStorage.getItem(MODE_KEY) === 'check' ? 'check' : 'translate')
+watch(mode, (m) => {
+  localStorage.setItem(MODE_KEY, m)
+  if (m === 'translate') editing.value = !props.t.translatedText.value
+})
 const inputWrap = ref(null)
 const resultFirst = computed(() => !editing.value && (props.t.translatedText.value || props.t.isLoading.value))
 
@@ -90,7 +99,14 @@ watch(
       </button>
     </header>
 
-    <div class="scroll">
+    <div class="mode-switch" role="tablist" aria-label="Mode">
+      <button role="tab" :aria-selected="mode === 'translate'" :class="{ on: mode === 'translate' }" @click="mode = 'translate'">Translate</button>
+      <button role="tab" :aria-selected="mode === 'check'" :class="{ on: mode === 'check' }" @click="mode = 'check'">Check my sentence</button>
+    </div>
+
+    <CheckPanel v-if="mode === 'check'" :t="t" :dictation="dictation" />
+
+    <div v-else class="scroll">
       <LanguageBar
         :source-lang="t.sourceLang.value"
         :target-lang="t.targetLang.value"
@@ -202,7 +218,7 @@ watch(
       </p>
     </div>
 
-    <footer class="footer">
+    <footer v-if="mode === 'translate'" class="footer">
       <button v-if="!resultFirst" class="translate-btn" @click="runTranslate" :disabled="t.isLoading.value">
         {{ t.isLoading.value ? 'Translating…' : 'Translate' }}
       </button>
@@ -255,6 +271,33 @@ watch(
   flex-direction: column;
   gap: 14px;
   padding-bottom: 12px;
+}
+
+.mode-switch {
+  display: flex;
+  background: var(--pill);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px;
+  margin: -6px 0 14px;
+}
+
+.mode-switch button {
+  flex: 1;
+  background: none;
+  border: none;
+  border-radius: 999px;
+  padding: 8px 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-family: var(--font-body);
+}
+
+.mode-switch button.on {
+  background: var(--accent);
+  color: var(--accent-text);
 }
 
 .settings-row {
