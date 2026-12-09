@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue'
+import { apiError } from '../lib/apiError'
 
 const LANGUAGES = [
   { code: 'auto', label: 'Detect' },
@@ -66,8 +67,7 @@ async function translate() {
     })
 
     if (!res.ok) {
-      const body = await res.json().catch(() => ({}))
-      throw new Error(body.detail || 'Translation failed.')
+      throw await apiError(res, 'Translation failed. Please try again.')
     }
 
     const data = await res.json()

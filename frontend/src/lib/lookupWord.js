@@ -1,4 +1,5 @@
 import { remember, recall } from './recentStore'
+import { apiError } from './apiError'
 
 /** The language explanations are shown in (shared with Check my sentence). */
 export function homeLang() {
@@ -25,8 +26,7 @@ export async function lookupWord({ word, lang = 'auto', explainLang = homeLang()
     throw err
   }
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error(body.detail || 'Lookup failed.')
+    throw await apiError(res, 'Lookup failed. Please try again.')
   }
   const data = await res.json()
   remember({

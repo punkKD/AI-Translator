@@ -8,6 +8,7 @@ import { canSpeak, speak } from '../lib/speech'
 import { showText } from '../composables/useShow'
 import { usePhrasebook } from '../composables/usePhrasebook'
 import TappableText from './TappableText.vue'
+import { apiError } from '../lib/apiError'
 
 /**
  * Check my sentence: you write it yourself in the local language; get
@@ -72,8 +73,7 @@ async function check() {
       }),
     })
     if (!res.ok) {
-      const body = await res.json().catch(() => ({}))
-      throw new Error(body.detail || `Check failed (${res.status})`)
+      throw await apiError(res, 'Check failed. Please try again.')
     }
     result.value = await res.json()
     checkedText.value = text

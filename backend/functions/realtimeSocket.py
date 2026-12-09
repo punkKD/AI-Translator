@@ -69,6 +69,7 @@ from functions.storage import record_translation
 from functions.translationMemory import get_memory
 from functions.glossary import find_matches, exact_match as glossary_exact_match
 from functions.settingNames import canonical_setting
+from functions.friendlyErrors import friendly_message
 
 logger = logging.getLogger(__name__)
 
@@ -267,9 +268,9 @@ async def realtime_ws(ws: WebSocket) -> None:
         except WebSocketDisconnect:
             pass
         except Exception as exc:  # noqa: BLE001
-            logger.exception("realtime utterance failed")
+            _, message = friendly_message(exc)  # logs the full error
             try:
-                await ws.send_json({"type": "error", "message": str(exc)})
+                await ws.send_json({"type": "error", "message": message})
             except Exception:
                 pass
 

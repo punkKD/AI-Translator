@@ -1,5 +1,6 @@
 import { useDeviceId } from '../composables/useDeviceId'
 import { remember, recall } from './recentStore'
+import { apiError } from './apiError'
 
 /**
  * Fast, notes-free translation (DeepL first, short Cohere prompt as
@@ -32,8 +33,7 @@ export async function quickTranslate(text, sourceLang, targetLang, { context = '
     throw err
   }
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error(body.detail || 'Translation failed.')
+    throw await apiError(res, 'Translation failed. Please try again.')
   }
   const data = await res.json()
   if (preview && data.translated_text) {

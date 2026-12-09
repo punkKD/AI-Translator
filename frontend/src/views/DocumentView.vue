@@ -2,6 +2,7 @@
 import { ref, onUnmounted } from 'vue'
 import LanguageBar from '../components/LanguageBar.vue'
 import FormalitySelect from '../components/FormalitySelect.vue'
+import { apiError } from '../lib/apiError'
 
 const props = defineProps({
   t: { type: Object, required: true },
@@ -60,8 +61,8 @@ async function translate() {
         formality: props.t.formality.value,
       }),
     })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.detail || 'Translation failed.')
+    if (!res.ok) throw await apiError(res, 'Translation failed. Please try again.')
+    const data = await res.json()
     const bytes = Uint8Array.from(atob(data.file_base64), (c) => c.charCodeAt(0))
     result.value = { url: URL.createObjectURL(new Blob([bytes])), filename: data.filename }
   } catch (err) {

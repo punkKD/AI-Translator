@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { useDeviceId } from './useDeviceId'
 import { remember, recall } from '../lib/recentStore'
+import { apiError } from '../lib/apiError'
 
 /**
  * Holds all translate state + the API call.
@@ -115,8 +116,7 @@ export function useTranslate() {
       })
 
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body.detail || 'Translation failed.')
+        throw await apiError(res, 'Translation failed. Please try again.')
       }
 
       const data = await res.json()

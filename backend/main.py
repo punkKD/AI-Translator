@@ -30,6 +30,7 @@ from functions import wordLookup as word_lookup
 from functions.rateLimit import RateLimitMiddleware
 from functions.originCheck import OriginCheckMiddleware, allowed_origins
 from functions import retention
+from functions.friendlyErrors import friendly_http_error
 from functions.settingNames import SettingName, OptionalSettingName, canonical_setting, is_setting_name
 import base64
 import tempfile
@@ -369,13 +370,8 @@ def translate_text(req: TextTranslateRequest)-> TextTranslateResponse:
         # surfacing as if it were still authoritative.
         if record and not glossary_matches and not formality:
             memory.add(record)
-    except cohere.errors.TooManyRequestsError:
-        raise HTTPException(
-            status_code=429,
-            detail="Translation service is rate-limited right now (trial API key). Please wait a moment and try again.",
-        )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise friendly_http_error(e) from e
 
     return respond(translated_text, translator_notes, record=record, examples_used=examples_used)
 
@@ -605,13 +601,8 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
 
     except HTTPException:
         raise
-    except cohere.errors.TooManyRequestsError:
-        raise HTTPException(
-            status_code=429,
-            detail="Translation service is rate-limited right now (trial API key). Please wait a moment and try again.",
-        )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise friendly_http_error(e) from e
 
     return ImageTranslateResponse(
         category=result["category"],
@@ -844,13 +835,8 @@ def translate_regions(req: TranslateRegionsRequest) -> TranslateRegionsResponse:
                     text=text, translated_text=translated, translator_notes=notes,
                     course="", food_type="", source_lang=lang_of[i],
                 ))
-    except cohere.errors.TooManyRequestsError:
-        raise HTTPException(
-            status_code=429,
-            detail="Translation service is rate-limited right now (trial API key). Please wait a moment and try again.",
-        )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise friendly_http_error(e) from e
 
     return TranslateRegionsResponse(results=results)
 
@@ -909,10 +895,8 @@ def check_my_sentence(req: CheckRequest) -> CheckResponse:
         )
     except sentence_check.CheckError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except cohere.errors.TooManyRequestsError:
-        raise HTTPException(status_code=429, detail="The checker is rate-limited right now. Please wait a moment and try again.")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise friendly_http_error(e, "sentence checker") from e
     return CheckResponse(
         lang=lang,
         verdict=result["verdict"],
@@ -952,8 +936,8 @@ def lookup_word(req: WordLookupRequest) -> WordLookupResponse:
     try:
         r = word_lookup.lookup_word(req.word, lang, explain, req.sentence)
         return WordLookupResponse(word=req.word.strip(), lang=lang, **r)
-    except cohere.errors.TooManyRequestsError:
-        raise HTTPException(status_code=429, detail="Lookups are rate-limited right now. Please wait a moment.")
+    except cohere.errors.TooManyRequestsError as e:
+        raise friendly_http_error(e, "word lookup") from e
     except word_lookup.LookupError_ as e:
         if not req.word.strip() or len(req.word.strip()) > word_lookup.MAX_WORD_CHARS:
             raise HTTPException(status_code=400, detail=str(e))
@@ -963,7 +947,7 @@ def lookup_word(req: WordLookupRequest) -> WordLookupResponse:
     try:
         meaning = translate_speech(req.word.strip(), lang, explain, "General")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise friendly_http_error(e, "word lookup") from e
     return WordLookupResponse(word=req.word.strip(), lang=lang, lemma=req.word.strip(), meaning=meaning, basic=True)
 
 
@@ -1001,6 +985,8 @@ def translate_document(req: DocumentTranslateRequest) -> DocumentTranslateRespon
         )
     except deeplClient.DocumentError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise friendly_http_error(e, "document translator") from e
     stem, ext = os.path.splitext(req.filename)
     return DocumentTranslateResponse(
         filename=f"{stem} ({req.target_lang}){ext}",

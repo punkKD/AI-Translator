@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { useDeviceId } from './useDeviceId'
 import { loadHomeCurrency, saveHomeCurrency } from '../lib/currency'
+import { apiError } from '../lib/apiError'
 
 /**
  * Manages the image-translate flow: capturing/selecting a photo, sending
@@ -372,8 +373,7 @@ export function useImageTranslate() {
         }),
       })
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body.detail || `Request failed (${res.status})`)
+        throw await apiError(res, 'Something went wrong with that image. Please try again.')
       }
       const data = await res.json()
       category.value = 'general'
@@ -436,8 +436,7 @@ export function useImageTranslate() {
       })
 
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body.detail || `Request failed (${res.status})`)
+        throw await apiError(res, 'Something went wrong with that image. Please try again.')
       }
 
       const data = await res.json()
