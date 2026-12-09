@@ -15,6 +15,16 @@ function load() {
 
 const phrases = ref(load())
 
+// For account sync (useAccount.js): the list itself, and replacing it.
+export const phrasesStore = {
+  list: phrases,
+  keyOf: (x) => keyOf(x),
+  set(items) {
+    phrases.value = items
+    persist()
+  },
+}
+
 function persist() {
   localStorage.setItem(KEY, JSON.stringify(phrases.value))
 }

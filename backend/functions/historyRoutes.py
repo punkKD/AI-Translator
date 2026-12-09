@@ -19,24 +19,25 @@ truncating files, which would also destroy realtime-channel data the
 translation memory and word-alignment script depend on. Realtime sessions
 are one-file-per-session already, so clearing them is just deleting files.
 
-Device scoping: every endpoint below accepts an optional device_id (query
-param on GET/DELETE routes without a body). When given, list endpoints only
-return that device's own records, and single-record/delete endpoints treat
-a record belonging to a DIFFERENT device identically to "doesn't exist" --
-never a distinguishable "exists but isn't yours" response, which would leak
-information about other devices' data. Passing no device_id at all keeps
-the old unscoped behavior (matches storage.py/sessions.py's own default),
-kept mainly for backward compatibility -- the frontend always sends one.
+Ownership: records belong to an account when the person is logged in
+(stored as "u:<id>"), otherwise to the phone's device_id. Every endpoint
+works out the owner from the login cookie or the device_id it was sent
+(authRoutes.request_owner). Lists only show the owner's records, and
+single-record endpoints treat a record belonging to someone else exactly
+like one that doesn't exist, so nobody can probe for other people's ids.
+With no owner at all, nothing is shown or deleted.
 """
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from functions.storage import iter_records, delete_record, clear_channel, get_record, update_record
 from functions import retention, sessions
+from functions import accounts
+from functions.authRoutes import current_user, request_owner
 from functions.audioStore import audio_path_for, AUDIO_DIR
 from functions.translationMemory import get_memory
 
@@ -52,23 +53,27 @@ def retention_policy():
 
 
 @router.delete("/all")
-def delete_all_my_data(device_id: str = ""):
-    """The "Delete all my data" button: everything this device made, in
-    every channel. A device id is required -- without one this would
-    delete everyone's history."""
-    device_id = device_id.strip()
-    if not device_id:
+def delete_all_my_data(request: Request, device_id: str = ""):
+    """The "Delete all my data" button: everything this phone made, or
+    when logged in everything the account has, saved words included.
+    Someone is required -- without one this would delete everyone's."""
+    owner = request_owner(request, device_id)
+    if not owner:
         raise HTTPException(status_code=400, detail="device_id is required")
-    return retention.delete_device_data(device_id)
+    removed = retention.delete_device_data(owner)
+    user = current_user(request)
+    if user:
+        accounts.clear_user_data(user["id"])
+    return removed
 
 
 def _owned_or_404(record: Optional[dict], device_id: Optional[str], not_found_detail: str) -> dict:
     """Shared ownership check: 404s identically whether the record is
     missing OR belongs to a different device, so a caller can't probe
     whether an id exists by comparing error responses."""
-    if record is None:
+    if record is None or device_id is None:
         raise HTTPException(status_code=404, detail=not_found_detail)
-    if device_id is not None and record.get("device_id") != device_id:
+    if record.get("device_id") != device_id:
         raise HTTPException(status_code=404, detail=not_found_detail)
     return record
 
@@ -76,24 +81,27 @@ def _owned_or_404(record: Optional[dict], device_id: Optional[str], not_found_de
 # ---------------------------------------------------------------- text ----
 
 @router.get("/text")
-def list_text_history(limit: int = 50, offset: int = 0, device_id: Optional[str] = None):
-    """Newest-first text translations, optionally scoped to one device."""
-    records = [r for r in iter_records() if r.get("channel") == "text"]
-    if device_id is not None:
-        records = [r for r in records if r.get("device_id") == device_id]
+def list_text_history(request: Request, limit: int = 50, offset: int = 0, device_id: Optional[str] = None):
+    """Newest-first text translations of this phone or account."""
+    device_id = request_owner(request, device_id)
+    if device_id is None:
+        return []
+    records = [r for r in iter_records() if r.get("channel") == "text" and r.get("device_id") == device_id]
     records.sort(key=lambda r: r.get("timestamp", ""), reverse=True)
     return records[offset : offset + limit]
 
 
 @router.get("/text/{record_id}")
-def get_text_record(record_id: str, device_id: Optional[str] = None):
+def get_text_record(record_id: str, request: Request, device_id: Optional[str] = None):
     """Single record detail, for the Text History detail page."""
+    device_id = request_owner(request, device_id)
     return _owned_or_404(get_record(record_id), device_id, "Record not found")
 
 
 @router.get("/text/{record_id}/audio")
-def get_text_audio(record_id: str, device_id: Optional[str] = None):
+def get_text_audio(record_id: str, request: Request, device_id: Optional[str] = None):
     """Serves a dictated record's WAV, if it has one."""
+    device_id = request_owner(request, device_id)
     record = _owned_or_404(get_record(record_id), device_id, "Audio not found")
     if not record.get("audio_filename"):
         raise HTTPException(status_code=404, detail="Audio not found")
@@ -110,8 +118,9 @@ def get_text_audio(record_id: str, device_id: Optional[str] = None):
 
 
 @router.get("/text/{record_id}/export")
-def export_text_record(record_id: str, device_id: Optional[str] = None):
+def export_text_record(record_id: str, request: Request, device_id: Optional[str] = None):
     """Plain .txt download: original text, translation, and notes."""
+    device_id = request_owner(request, device_id)
     record = _owned_or_404(get_record(record_id), device_id, "Record not found")
 
     lines = [
@@ -147,12 +156,13 @@ class TextRecordUpdate(BaseModel):
 
 
 @router.patch("/text/{record_id}")
-def update_text_record(record_id: str, body: TextRecordUpdate):
+def update_text_record(record_id: str, body: TextRecordUpdate, request: Request):
     """Verify or correct a translation. Verified records are what
     translation memory prefers, so the next time this text (or a safely
     near-identical one) is translated, the confirmed or corrected version
     is reused instead of asking the AI again."""
-    record = _owned_or_404(get_record(record_id), body.device_id, "Record not found")
+    owner = request_owner(request, body.device_id)
+    record = _owned_or_404(get_record(record_id), owner, "Record not found")
 
     updates: dict = {}
     corrected = (body.translated_text or "").strip()
@@ -167,7 +177,7 @@ def update_text_record(record_id: str, body: TextRecordUpdate):
     if not updates:
         return record
 
-    updated = update_record(record_id, updates, device_id=body.device_id)
+    updated = update_record(record_id, updates, device_id=owner)
     if updated is None:
         raise HTTPException(status_code=404, detail="Record not found")
     get_memory().invalidate()  # memory re-reads, picking up the new status
@@ -175,7 +185,10 @@ def update_text_record(record_id: str, body: TextRecordUpdate):
 
 
 @router.delete("/text/{record_id}")
-def delete_text_record(record_id: str, device_id: Optional[str] = None):
+def delete_text_record(record_id: str, request: Request, device_id: Optional[str] = None):
+    device_id = request_owner(request, device_id)
+    if device_id is None:
+        raise HTTPException(status_code=404, detail="Record not found")
     found, audio_filename = delete_record(record_id, device_id=device_id)
     if not found:
         raise HTTPException(status_code=404, detail="Record not found")
@@ -186,12 +199,15 @@ def delete_text_record(record_id: str, device_id: Optional[str] = None):
 
 
 @router.delete("/text")
-def clear_text_history(device_id: Optional[str] = None):
+def clear_text_history(request: Request, device_id: Optional[str] = None):
     """Removes every text-channel record (optionally scoped to one device)
     and any audio they reference. Records from OTHER channels (realtime,
     used by translation memory and align_corpus.py) are never touched by
     this, and -- when device_id is given -- neither is another device's
     text history."""
+    device_id = request_owner(request, device_id)
+    if device_id is None:
+        return {"deleted": 0}
     removed_count, removed_audio = clear_channel("text", device_id=device_id)
     for filename in removed_audio:
         (AUDIO_DIR / filename).unlink(missing_ok=True)
@@ -203,19 +219,24 @@ def clear_text_history(device_id: Optional[str] = None):
 # ------------------------------------------------------------ realtime ----
 
 @router.get("/realtime")
-def list_realtime_history(limit: int = 50, offset: int = 0, device_id: Optional[str] = None):
+def list_realtime_history(request: Request, limit: int = 50, offset: int = 0, device_id: Optional[str] = None):
+    device_id = request_owner(request, device_id)
+    if device_id is None:
+        return []
     return sessions.list_sessions(limit=limit, offset=offset, device_id=device_id)
 
 
 @router.get("/realtime/{session_id}")
-def get_realtime_session(session_id: str, device_id: Optional[str] = None):
+def get_realtime_session(session_id: str, request: Request, device_id: Optional[str] = None):
+    device_id = request_owner(request, device_id)
     return _owned_or_404(sessions.get_session(session_id), device_id, "Session not found")
 
 
 @router.get("/realtime/{session_id}/audio")
-def get_realtime_audio(session_id: str, device_id: Optional[str] = None):
+def get_realtime_audio(session_id: str, request: Request, device_id: Optional[str] = None):
     """Serves the WAV file -- used both for in-app <audio> playback and as
     the download the frontend's Share button fetches."""
+    device_id = request_owner(request, device_id)
     record = _owned_or_404(sessions.get_session(session_id), device_id, "Audio not found")
     if not record.get("audio_filename"):
         raise HTTPException(status_code=404, detail="Audio not found")
@@ -232,8 +253,9 @@ def get_realtime_audio(session_id: str, device_id: Optional[str] = None):
 
 
 @router.get("/realtime/{session_id}/export")
-def export_realtime_transcript(session_id: str, device_id: Optional[str] = None):
+def export_realtime_transcript(session_id: str, request: Request, device_id: Optional[str] = None):
     """Plain .txt download of the full turn-by-turn transcript."""
+    device_id = request_owner(request, device_id)
     record = _owned_or_404(sessions.get_session(session_id), device_id, "Session not found")
 
     lines = [
@@ -260,15 +282,19 @@ def export_realtime_transcript(session_id: str, device_id: Optional[str] = None)
 
 
 @router.delete("/realtime/{session_id}")
-def delete_realtime_session(session_id: str, device_id: Optional[str] = None):
-    if not sessions.delete_session(session_id, device_id=device_id):
+def delete_realtime_session(session_id: str, request: Request, device_id: Optional[str] = None):
+    device_id = request_owner(request, device_id)
+    if device_id is None or not sessions.delete_session(session_id, device_id=device_id):
         raise HTTPException(status_code=404, detail="Session not found")
     return {"deleted": True}
 
 
 @router.delete("/realtime")
-def clear_realtime_history(device_id: Optional[str] = None):
+def clear_realtime_history(request: Request, device_id: Optional[str] = None):
     """Removes every session's metadata and audio (optionally scoped to
     one device, leaving other devices' sessions untouched)."""
+    device_id = request_owner(request, device_id)
+    if device_id is None:
+        return {"deleted": 0}
     removed_count = sessions.clear_all_sessions(device_id=device_id)
     return {"deleted": removed_count}

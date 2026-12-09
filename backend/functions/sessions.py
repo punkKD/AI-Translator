@@ -280,3 +280,20 @@ def clear_all_sessions(device_id: Optional[str] = None) -> int:
         count += 1
 
     return count
+
+
+def reassign_sessions(old_device_id: str, new_owner: str) -> int:
+    """Moves one device's sessions to another owner (see storage.reassign_owner)."""
+    if not SESSIONS_DIR.exists() or not old_device_id:
+        return 0
+    moved = 0
+    for path in SESSIONS_DIR.glob("*/*.json"):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if record.get("device_id") == old_device_id:
+            record["device_id"] = new_owner
+            path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+            moved += 1
+    return moved

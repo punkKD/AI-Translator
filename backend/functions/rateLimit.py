@@ -16,10 +16,11 @@ Limits come from .env; 0 switches one off:
     RATE_LIMIT_TOTAL_PER_DAY=8000  all visitors together, per day
     RATE_LIMIT_SOCKETS=3         live-speech connections open at once, per visitor
 
-A visitor is an IP address. The app only listens on 127.0.0.1 behind
-Caddy / Tailscale, so the real address is the one the proxy appended
-last to X-Forwarded-For (a client can put anything at the front of that
-header, but not after its own proxy's entry).
+A visitor is an account when logged in, otherwise an IP address. The
+app only listens on 127.0.0.1 behind Caddy / Tailscale, so the real
+address is the one the proxy appended last to X-Forwarded-For (a client
+can put anything at the front of that header, but not after its own
+proxy's entry).
 
 Counts are kept in memory: a restart resets them.
 """
@@ -113,6 +114,17 @@ def visitor_of(scope) -> str:
     return peer
 
 
+def account_of(scope) -> str | None:
+    """Logged-in people are counted per account, wherever they connect from."""
+    from functions import accounts
+
+    try:
+        user = accounts.user_for_token(accounts.cookie_token(scope))
+    except Exception:
+        return None
+    return f"user:{user['id']}" if user else None
+
+
 def counted(scope) -> bool:
     path = scope.get("path", "")
     if not path.startswith("/translate/") or path.startswith(FREE_PREFIXES):
@@ -130,7 +142,7 @@ class RateLimitMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket") or not counted(scope):
             return await self.app(scope, receive, send)
-        visitor = visitor_of(scope)
+        visitor = account_of(scope) or visitor_of(scope)
 
         if scope["type"] == "http":
             blocked = self.limits.check(visitor)
