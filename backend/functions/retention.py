@@ -102,11 +102,3 @@ async def sweep_forever() -> None:
             except Exception as e:  # never let a bad file stop the app
                 print(f"Retention sweep failed: {e}")
         await asyncio.sleep(SWEEP_EVERY_SECONDS)
-
-
-def move_device_data(device_id: str, owner: str) -> int:
-    """A phone's guest history becomes the account's when its owner logs in."""
-    moved = storage.reassign_owner(device_id, owner) + sessions.reassign_sessions(device_id, owner)
-    if moved:
-        _forget_in_memory()
-    return moved

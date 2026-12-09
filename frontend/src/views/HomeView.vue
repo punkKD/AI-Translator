@@ -1,12 +1,11 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import FeatureCard from '../components/FeatureCard.vue'
 import YourDataSheet from '../components/YourDataSheet.vue'
 import { shortFor } from '../constants/languages'
 import { useInstallPrompt } from '../composables/useInstallPrompt'
 import { useTheme } from '../composables/useTheme'
 import { useTravelMode } from '../composables/useTravelMode'
-import { useAccount } from '../composables/useAccount'
 
 const props = defineProps({
   sourceLang: { type: String, required: true },
@@ -21,9 +20,6 @@ const iosDismissed = ref(false)
 const { theme, toggle: toggleTheme } = useTheme()
 const { travel, toggle: toggleTravel } = useTravelMode()
 const showData = ref(false)
-const account = useAccount()
-// The glossary button: for editors and admins, or anyone before accounts are set up (PIN).
-const showGlossary = computed(() => !travel.value && (account.canEditGlossary.value || account.setupNeeded.value))
 
 function openText() {
   emit('navigate', 'text', quickText.value)
@@ -48,20 +44,10 @@ function openText() {
         Travel mode{{ travel ? ' on' : '' }}
       </button>
       <span class="top-gap"></span>
-      <button v-if="showGlossary" class="icon-btn" @click="emit('navigate', 'glossary')" aria-label="Glossary">
+      <button v-if="!travel" class="icon-btn" @click="emit('navigate', 'glossary')" aria-label="Glossary">
         <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
           <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5zM9 7h7M9 11h5" />
-        </svg>
-      </button>
-      <button
-        class="icon-btn"
-        @click="emit('navigate', 'account')"
-        :aria-label="account.user.value ? `Account: ${account.user.value.username}` : 'Log in'"
-      >
-        <span v-if="account.user.value" class="initial">{{ account.user.value.username.slice(0, 1).toUpperCase() }}</span>
-        <svg v-else viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" />
         </svg>
       </button>
       <button
@@ -241,19 +227,6 @@ function openText() {
   padding: 4px;
   display: grid;
   place-items: center;
-}
-
-.initial {
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  background: var(--accent-glow);
-  color: var(--accent);
-  display: grid;
-  place-items: center;
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 700;
 }
 
 .title {

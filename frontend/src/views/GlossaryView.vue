@@ -1,18 +1,11 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useGlossaryAdmin, glossaryDraft } from '../composables/useGlossaryAdmin'
-import { useAccount } from '../composables/useAccount'
 import { useBackLayer } from '../composables/useBackNavigation'
 import { TARGET_LANGUAGES, labelFor } from '../constants/languages'
 
-const emit = defineEmits(['back', 'navigate'])
+const emit = defineEmits(['back'])
 const g = useGlossaryAdmin()
-const account = useAccount()
-
-// Open for editor and admin accounts. Before the first account exists,
-// the ADMIN_PIN opens it instead.
-const viaAccount = computed(() => account.canEditGlossary.value)
-const unlocked = computed(() => viaAccount.value || Boolean(g.pin.value))
 
 // ---------------------------------------------------------------- unlock --
 const pinInput = ref('')
@@ -157,17 +150,11 @@ function openDraftIfAny() {
   else openNew(draft)
 }
 
-async function open() {
-  await g.load()
-  openDraftIfAny()
-}
-
-onMounted(() => {
-  if (unlocked.value) open()
-})
-// The account loads after the screen on a fresh start.
-watch(viaAccount, (yes) => {
-  if (yes && !g.entries.value.length) open()
+onMounted(async () => {
+  if (g.pin.value) {
+    await g.load()
+    openDraftIfAny()
+  }
 })
 </script>
 
@@ -180,22 +167,11 @@ watch(viaAccount, (yes) => {
         </svg>
       </button>
       <h2 class="view-title">Glossary</h2>
-      <button v-if="g.pin.value && !viaAccount" class="lock-btn" @click="g.lock()">Lock</button>
+      <button v-if="g.pin.value" class="lock-btn" @click="g.lock()">Lock</button>
     </header>
 
-    <!-- Accounts exist: editors and admins only -->
-    <div v-if="!unlocked && !account.setupNeeded.value" class="unlock">
-      <p v-if="account.user.value" class="hint">
-        Your account can't edit the glossary. Ask an admin to make you an editor.
-      </p>
-      <template v-else>
-        <p class="hint">Log in with an editor or admin account to open the glossary.</p>
-        <button class="primary" @click="emit('navigate', 'account')">Log in</button>
-      </template>
-    </div>
-
-    <!-- PIN gate, before the first account exists -->
-    <form v-else-if="!unlocked" class="unlock" @submit.prevent="unlock">
+    <!-- PIN gate -->
+    <form v-if="!g.pin.value" class="unlock" @submit.prevent="unlock">
       <p class="hint">Enter the glossary PIN (ADMIN_PIN in the server's .env).</p>
       <input
         v-model="pinInput"
@@ -227,7 +203,7 @@ watch(viaAccount, (yes) => {
       </div>
       <p class="hint">
         {{ tab === 'private'
-          ? 'Only used when the setting matches (e.g. wmd). Only editors and admins can see it.'
+          ? 'Only used when the setting matches (e.g. wmd). Never shown to anyone without the PIN.'
           : 'Used in every translation. Only add words that always translate the same way.' }}
       </p>
 

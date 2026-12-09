@@ -2,7 +2,7 @@ import os
 from contextlib import asynccontextmanager
 from typing import Optional, Union
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -13,7 +13,6 @@ from functions.textFormatter import *
 from functions.realtimeSocket import router as realtime_router
 from functions.historyRoutes import router as history_router
 from functions.glossaryRoutes import router as glossary_router
-from functions.authRoutes import router as auth_router, request_owner
 from functions.storage import record_translation
 from functions.translationMemory import get_memory, apply_paragraph_consistency
 from functions.glossary import find_matches, exact_match as glossary_exact_match
@@ -74,7 +73,6 @@ app.add_middleware(OriginCheckMiddleware)
 app.include_router(realtime_router)
 app.include_router(history_router)
 app.include_router(glossary_router)
-app.include_router(auth_router)
 
 class TextTranslateRequest(BaseModel):
     source_text: str
@@ -239,7 +237,7 @@ class ImageTranslateResponse(BaseModel):
 
 
 @app.post("/translate/text", response_model=TextTranslateResponse)
-def translate_text(req: TextTranslateRequest, request: Request) -> TextTranslateResponse:
+def translate_text(req: TextTranslateRequest)-> TextTranslateResponse:
     """Answers from the cheapest trustworthy source first, in this order:
 
       1. Glossary -- the whole input is one glossary term: its forced
@@ -306,7 +304,7 @@ def translate_text(req: TextTranslateRequest, request: Request) -> TextTranslate
                 channel="text",
                 confidence=confidence,
                 audio_filename=f"{req.audio_id}.wav" if req.audio_id else None,
-                device_id=request_owner(request, req.device_id),
+                device_id=req.device_id,
                 formality=formality,
                 **flags,
             )
@@ -383,7 +381,7 @@ def translate_text(req: TextTranslateRequest, request: Request) -> TextTranslate
 
 
 @app.post("/translate/image", response_model=ImageTranslateResponse)
-def translate_image(req: ImageTranslateRequest, request: Request) -> ImageTranslateResponse:
+def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
     try:
         raw_bytes = base64.b64decode(req.image_base64)
     except Exception:
@@ -602,7 +600,7 @@ def translate_image(req: ImageTranslateRequest, request: Request) -> ImageTransl
                 context=req.context,
                 channel="image",
                 confidence=result["confidence"],
-                device_id=request_owner(request, req.device_id),
+                device_id=req.device_id,
             )
 
     except HTTPException:

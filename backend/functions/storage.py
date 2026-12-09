@@ -282,30 +282,3 @@ def delete_record(record_id: str, device_id: Optional[str] = None) -> tuple[bool
     if removed_count == 0:
         return False, None
     return True, (removed_audio[0] if removed_audio else None)
-
-
-def reassign_owner(old_device_id: str, new_owner: str) -> int:
-    """Moves every record made by one device to another owner (a phone's
-    history going into an account at login). Returns how many moved."""
-    moved = 0
-    if not DATA_DIR.exists() or not old_device_id:
-        return 0
-    with _write_lock:
-        for path in DATA_DIR.glob("*/*.jsonl"):
-            lines = path.read_text(encoding="utf-8").splitlines()
-            changed = False
-            for i, line in enumerate(lines):
-                if old_device_id not in line:
-                    continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if record.get("device_id") == old_device_id:
-                    record["device_id"] = new_owner
-                    lines[i] = json.dumps(record, ensure_ascii=False)
-                    changed = True
-                    moved += 1
-            if changed:
-                path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return moved

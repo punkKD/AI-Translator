@@ -11,7 +11,6 @@ import ConversationView from './views/ConversationView.vue'
 import PhrasebookView from './views/PhrasebookView.vue'
 import DocumentView from './views/DocumentView.vue'
 import GlossaryView from './views/GlossaryView.vue'
-import AccountView from './views/AccountView.vue'
 import TabBar from './components/TabBar.vue'
 import ShowOverlay from './components/ShowOverlay.vue'
 import ConnectionBanner from './components/ConnectionBanner.vue'
@@ -67,17 +66,8 @@ function openHistory(from) {
 
 // Text shared into the app from another app (Android share sheet -> the
 // installed PWA's share_target in vite.config.js) arrives as URL params.
-const inviteCode = ref('')
-
 onMounted(() => {
   const params = new URLSearchParams(location.search)
-  // An invite link (?invite=CODE) opens the Account screen's sign-up form.
-  if (params.get('invite')) {
-    inviteCode.value = params.get('invite')
-    history.replaceState(history.state, '', location.pathname)
-    navigate('account')
-    return
-  }
   const shared = [params.get('title'), params.get('text'), params.get('url')]
     .filter((v, i, all) => v && all.indexOf(v) === i)
     .join('\n')
@@ -172,13 +162,6 @@ function back() {
 
     <GlossaryView
       v-else-if="currentView === 'glossary'"
-      @back="back"
-      @navigate="navigate"
-    />
-
-    <AccountView
-      v-else-if="currentView === 'account'"
-      :invite-code="inviteCode"
       @back="back"
     />
 

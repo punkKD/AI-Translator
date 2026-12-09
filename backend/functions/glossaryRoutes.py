@@ -1,12 +1,9 @@
-"""Glossary editing from the app, for editor and admin accounts.
+"""Glossary editing from the app, behind a PIN.
 
 The private glossary holds organisation-specific terms, and the app is
 reachable by anyone on the home network or the Tailscale network -- so every
-endpoint here needs a logged-in editor or admin (functions/accounts.py).
-
-Before the first account exists, the PIN set as ADMIN_PIN in .env (sent in
-the X-Admin-Pin header) still opens it, so nothing changes until accounts
-are set up. Once there are accounts the PIN no longer opens the glossary.
+endpoint here needs the PIN set as ADMIN_PIN in .env, sent in the
+X-Admin-Pin header. Without ADMIN_PIN set, editing is switched off.
 
 Brute-force guard: after MAX_FAILURES wrong PINs in a row, every attempt
 is refused for LOCKOUT_SECONDS. Deliberately global rather than per
@@ -23,10 +20,10 @@ import threading
 import time
 from typing import Optional
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, field_validator
 
-from functions import accounts, glossary
+from functions import glossary
 from functions.settingNames import canonical_setting
 
 router = APIRouter(prefix="/translate/glossary")
@@ -38,17 +35,6 @@ LOCKOUT_SECONDS = 600
 _guard = threading.Lock()
 _failures = 0
 _locked_until = 0.0
-
-
-def _require_editor(request: Request, pin: Optional[str]) -> None:
-    user = accounts.user_for_token(request.cookies.get(accounts.COOKIE))
-    if user and user["role"] in accounts.GLOSSARY_ROLES:
-        return
-    if not accounts.setup_needed():
-        if user:
-            raise HTTPException(status_code=403, detail="Only editor and admin accounts can open the glossary.")
-        raise HTTPException(status_code=401, detail="Log in with an editor or admin account to open the glossary.")
-    _require_pin(pin)
 
 
 def _require_pin(pin: Optional[str]) -> None:
@@ -113,15 +99,15 @@ def _bad_request(e: ValueError):
 
 
 @router.post("/unlock")
-def unlock(request: Request, x_admin_pin: Optional[str] = Header(default=None)) -> dict:
+def unlock(x_admin_pin: Optional[str] = Header(default=None)) -> dict:
     """Lets the app check a PIN before showing the glossary."""
-    _require_editor(request, x_admin_pin)
+    _require_pin(x_admin_pin)
     return {"ok": True}
 
 
 @router.get("")
-def list_entries(request: Request, scope: Optional[str] = None, x_admin_pin: Optional[str] = Header(default=None)) -> dict:
-    _require_editor(request, x_admin_pin)
+def list_entries(scope: Optional[str] = None, x_admin_pin: Optional[str] = Header(default=None)) -> dict:
+    _require_pin(x_admin_pin)
     if scope and scope not in glossary.SCOPES:
         raise HTTPException(status_code=400, detail="scope must be private or public")
     entries = glossary.list_terms(scope=scope)
@@ -130,8 +116,8 @@ def list_entries(request: Request, scope: Optional[str] = None, x_admin_pin: Opt
 
 
 @router.post("")
-def add_entry(body: GlossaryEntryIn, request: Request, x_admin_pin: Optional[str] = Header(default=None)) -> dict:
-    _require_editor(request, x_admin_pin)
+def add_entry(body: GlossaryEntryIn, x_admin_pin: Optional[str] = Header(default=None)) -> dict:
+    _require_pin(x_admin_pin)
     try:
         return glossary.add_term(body.term, body.forced_translation(), body.source_lang,
                                  None, body.clean_context(), body.scope)
@@ -140,8 +126,8 @@ def add_entry(body: GlossaryEntryIn, request: Request, x_admin_pin: Optional[str
 
 
 @router.put("/{entry_id}")
-def update_entry(entry_id: str, body: GlossaryEntryIn, request: Request, x_admin_pin: Optional[str] = Header(default=None)) -> dict:
-    _require_editor(request, x_admin_pin)
+def update_entry(entry_id: str, body: GlossaryEntryIn, x_admin_pin: Optional[str] = Header(default=None)) -> dict:
+    _require_pin(x_admin_pin)
     try:
         entry = glossary.update_term(entry_id, body.term, body.forced_translation(), body.source_lang,
                                      None, body.clean_context(), body.scope)
@@ -153,8 +139,8 @@ def update_entry(entry_id: str, body: GlossaryEntryIn, request: Request, x_admin
 
 
 @router.delete("/{entry_id}")
-def delete_entry(entry_id: str, request: Request, x_admin_pin: Optional[str] = Header(default=None)) -> dict:
-    _require_editor(request, x_admin_pin)
+def delete_entry(entry_id: str, x_admin_pin: Optional[str] = Header(default=None)) -> dict:
+    _require_pin(x_admin_pin)
     if not glossary.remove_term(entry_id):
         raise HTTPException(status_code=404, detail="Entry not found")
     return {"deleted": entry_id}

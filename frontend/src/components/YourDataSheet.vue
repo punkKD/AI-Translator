@@ -2,13 +2,11 @@
 import { onMounted, ref } from 'vue'
 import { useBackLayer } from '../composables/useBackNavigation'
 import { useDeviceId } from '../composables/useDeviceId'
-import { useAccount } from '../composables/useAccount'
 
 const emit = defineEmits(['close'])
 useBackLayer(() => true, () => emit('close'))
 
 const deviceId = useDeviceId()
-const { user } = useAccount()
 const keepDays = ref(null) // null while loading or unknown
 const deleting = ref(false)
 const error = ref('')
@@ -37,9 +35,7 @@ async function deleteAll() {
   const ok = confirm(
     'Delete all your data?\n\n' +
       'This removes your translation history, live-speech transcripts and voice recordings from the server, ' +
-      (user.value ? 'and your saved phrases and words from your account and this phone. ' : 'and your saved phrases and words from this phone. ') +
-      'It cannot be undone.' +
-      (user.value ? ' Your account itself stays; delete it under Account.' : ''),
+      'and your saved phrases and words from this phone. It cannot be undone.',
   )
   if (!ok) return
   deleting.value = true
@@ -85,23 +81,15 @@ async function deleteAll() {
       </p>
       <p class="muted">Photos you scan are read and then thrown away, not stored.</p>
 
-      <template v-if="user">
-        <h3>Kept with your account</h3>
-        <ul>
-          <li>All of the above, plus your saved phrases and words, so they follow you to other phones.</li>
-        </ul>
-        <p class="muted">Recent lookups stay on this phone only.</p>
-      </template>
-      <template v-else>
-        <h3>Kept on this phone</h3>
-        <ul>
-          <li>Saved phrases and words, and recent lookups.</li>
-        </ul>
-        <p class="muted">
-          None of it is linked to your name. Your history is tied to this browser, so clearing the browser's data also
-          hides it from you.
-        </p>
-      </template>
+      <h3>Kept on this phone</h3>
+      <ul>
+        <li>Saved phrases and words, and recent lookups.</li>
+      </ul>
+
+      <p class="muted">
+        None of it is linked to your name. Your history is tied to this browser, so clearing the browser's data also
+        hides it from you.
+      </p>
 
       <button class="delete" :disabled="deleting" @click="deleteAll">
         {{ deleting ? 'Deleting…' : 'Delete all my data' }}
