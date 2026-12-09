@@ -1,29 +1,13 @@
-"""Lightweight, dependency-free (numpy only) audio processing.
+"""Loudness evening-out for saved recordings (numpy only).
 
-Honest scope: this is NOT real noise suppression. Genuine noise
-suppression -- isolating a voice from background chatter, traffic, a fan
-running -- is a hard, dedicated problem that products like Krisp or
-Nvidia's RTX Voice solve with trained neural networks, not a function you
-bolt on in an afternoon. What's here is more modest and more honest about
-what it actually does:
+normalize_loudness_windowed evens out volume across a WHOLE recording
+after the fact (for the saved history's played-back audio), using a
+smoothed sliding-window gain rather than one single whole-clip multiplier,
+so a recording with both a loud and a quiet speaker in it doesn't stay
+lopsided.
 
-  * auto_gain_boost -- if speech is genuinely just QUIET (soft speaker,
-    mic far away), amplify it toward a target level. This is the most
-    likely fix for "barely catch anything spoken", since quiet speech
-    that never crosses the VAD's silence threshold never even reaches
-    Whisper in the first place -- boosting it earlier in the pipeline
-    (before the VAD check, not just before transcription) means genuinely
-    spoken words have a real chance of being detected as speech at all.
-  * high_pass_filter -- removes low-frequency rumble (AC hum, a desk fan,
-    handling noise) below a cutoff. Voice energy lives mostly above
-    ~100Hz, so this is a real, if modest, signal-to-noise improvement for
-    the specific case of low-frequency noise -- it does nothing for
-    broadband noise (chatter, static) at the same frequencies as speech.
-  * normalize_loudness_windowed -- evens out volume across a WHOLE
-    recording after the fact (for the saved history's played-back audio),
-    using a smoothed sliding-window gain rather than one single
-    whole-clip multiplier, so a recording with both a loud and a quiet
-    speaker in it doesn't stay lopsided.
+Live speech is handled elsewhere: finding speech in noise and cleaning it
+up before Whisper is in functions/speechCleanup.py.
 """
 
 import numpy as np
@@ -38,61 +22,6 @@ def apply_gain(pcm: np.ndarray, gain_db: float) -> np.ndarray:
         return pcm
     factor = 10 ** (gain_db / 20)
     return np.clip(pcm * factor, -1.0, 1.0).astype(np.float32)
-
-
-def auto_gain_boost(
-    pcm: np.ndarray,
-    target_peak: float = 0.5,
-    max_gain_db: float = 20.0,
-) -> np.ndarray:
-    """Boost quiet audio toward target_peak, capped at max_gain_db.
-
-    The cap matters: without it, near-silent noise (a near-zero peak) would
-    compute an enormous gain and get amplified into loud static, since
-    dividing target_peak by a tiny number produces a huge multiplier. A
-    genuinely silent/empty frame is returned unchanged rather than divided
-    by zero.
-    """
-    peak = float(np.max(np.abs(pcm))) if pcm.size else 0.0
-    if peak < 1e-6:
-        return pcm  # essentially silent -- nothing to boost, avoid div-by-zero
-
-    needed_gain_db = 20 * np.log10(target_peak / peak)
-    gain_db = min(needed_gain_db, max_gain_db)
-    if gain_db <= 0:
-        return pcm  # already at or above target -- don't attenuate here
-    return apply_gain(pcm, gain_db)
-
-
-def high_pass_filter(pcm: np.ndarray, sample_rate: int = SAMPLE_RATE, cutoff_hz: float = 100.0) -> np.ndarray:
-    """Simple single-pole (RC) high-pass filter, removing energy below
-    cutoff_hz. Cheap enough to run on every frame in real time -- this is
-    the same basic filter design used in countless embedded audio devices,
-    not an approximation of something fancier.
-    """
-    if pcm.size == 0:
-        return pcm
-
-    rc = 1.0 / (2 * np.pi * cutoff_hz)
-    dt = 1.0 / sample_rate
-    alpha = rc / (rc + dt)
-
-    filtered = np.empty_like(pcm)
-    prev_in = pcm[0]
-    prev_out = pcm[0]
-    filtered[0] = prev_out
-
-    # A true IIR filter is inherently sequential (each output depends on
-    # the previous one) -- not vectorizable with plain numpy ops, but a
-    # 4096-sample frame (the app's actual frame size) is small enough that
-    # a Python loop here costs microseconds, not a meaningful bottleneck.
-    for i in range(1, pcm.size):
-        cur_in = pcm[i]
-        prev_out = alpha * (prev_out + cur_in - prev_in)
-        filtered[i] = prev_out
-        prev_in = cur_in
-
-    return filtered.astype(np.float32)
 
 
 def normalize_loudness_windowed(

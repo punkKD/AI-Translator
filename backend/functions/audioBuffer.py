@@ -1,4 +1,4 @@
-"""Rolling audio buffer with energy-based voice activity detection.
+"""Rolling audio buffer with voice activity detection.
 
 Two flush behaviours:
   * should_flush() / flush()   -- utterance is DONE (silence detected).
@@ -9,27 +9,29 @@ Two flush behaviours:
     the whole thing from the start. This is what lets the UI show a growing
     translation that gets replaced every 10s rather than waiting for a pause.
 
-Every incoming frame is gain-boosted and high-pass filtered (see
-audioProcessing.py) BEFORE the VAD threshold check, not just before
-transcription. This matters: quiet speech that never crosses
-SILENCE_RMS_THRESHOLD never even gets buffered or sent to Whisper at all --
-boosting it earlier in the pipeline gives genuinely spoken (if soft) words
-a real chance of being detected as speech in the first place, rather than
-only improving transcription quality on speech that was already loud
-enough to be detected.
+Speech vs. silence is decided by SpeechDetector (functions/speechCleanup.py),
+a small neural speech detector, on the raw audio. It used to be a loudness
+threshold on gain-boosted audio, which in any background noise (a fan,
+hum, hiss) never saw a pause: the noise got boosted over the threshold and
+every utterance ran to the 30-second cap before anything was translated.
+
+What flush() and peek() return has been cleaned for Whisper
+(speechCleanup.clean_utterance): rumble and hum filtered, steady noise
+gently reduced, and the level evened out so soft speakers are heard.
 """
 
 import numpy as np
 
-from functions.audioProcessing import auto_gain_boost, high_pass_filter
+from functions.speechCleanup import SpeechDetector, clean_utterance
 
 SAMPLE_RATE = 16_000
 
-# Frames below this RMS are treated as silence. Raise it in noisy rooms,
-# lower it if quiet speech is being cut off. Checked AFTER the gain boost
-# below, so this threshold is being compared against already-boosted
-# audio, not the raw mic signal.
-SILENCE_RMS_THRESHOLD = 0.012
+# "full": filters + noise reduction + level. "filters": no noise reduction.
+# "none": raw audio to Whisper (for comparison).
+CLEANUP = "full"
+
+# Noise-only audio kept as the noise profile for cleaning (seconds).
+NOISE_PROFILE_S = 1.5
 
 # How much continuous silence closes an utterance for good.
 SILENCE_DURATION_S = 0.7
@@ -61,22 +63,20 @@ class AudioBuffer:
         # interim update. Used to decide when the next 10s mark is reached.
         self._last_interim_samples = 0
         self.is_speaking = False
+        self._detector = SpeechDetector()
+        self._noise: list[np.ndarray] = []
 
     def _preroll_capacity(self) -> int:
         return int(PREROLL_S * SAMPLE_RATE)
 
     def add(self, frame: np.ndarray) -> None:
-        """Feed one frame of float32 mono audio.
-
-        The frame is processed (gain-boosted, high-pass filtered) BEFORE
-        the VAD decision below, not after -- see the module docstring for
-        why that ordering specifically matters for quiet speakers.
-        """
-        frame = high_pass_filter(frame, sample_rate=SAMPLE_RATE)
-        frame = auto_gain_boost(frame)
-
-        rms = float(np.sqrt(np.mean(np.square(frame)))) if frame.size else 0.0
-        is_voiced = rms >= SILENCE_RMS_THRESHOLD
+        """Feed one frame of float32 mono audio."""
+        is_voiced = self._detector.is_speech(frame, self.is_speaking)
+        if not is_voiced and not self.is_speaking:
+            self._noise.append(frame)
+            total = sum(f.size for f in self._noise)
+            while total > NOISE_PROFILE_S * SAMPLE_RATE and len(self._noise) > 1:
+                total -= self._noise.pop(0).size
 
         if is_voiced:
             if not self.is_speaking:
@@ -140,7 +140,7 @@ class AudioBuffer:
             return None
 
         self._last_interim_samples = self._speech_samples
-        return np.concatenate(self._speech)
+        return self._clean(np.concatenate(self._speech))
 
     def flush(self) -> np.ndarray | None:
         """Utterance is done. Return it and reset for the next one."""
@@ -157,7 +157,13 @@ class AudioBuffer:
 
         if audio.size / SAMPLE_RATE < MIN_UTTERANCE_S:
             return None
-        return audio
+        return self._clean(audio)
+
+    def _clean(self, audio: np.ndarray) -> np.ndarray:
+        if CLEANUP == "none":
+            return audio
+        noise = np.concatenate(self._noise) if self._noise else None
+        return clean_utterance(audio, noise, denoise=CLEANUP == "full")
 
     def force_flush(self) -> np.ndarray | None:
         """Flush whatever is buffered, e.g. when the client stops recording."""
