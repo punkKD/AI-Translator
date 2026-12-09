@@ -19,7 +19,6 @@ from functions.glossary import find_matches, exact_match as glossary_exact_match
 from functions import examples as example_index
 from functions.imageOcr import extract_text_local
 from functions.googleVision import detect_text_regions, extract_full_text
-from functions.imageStore import save_image
 from functions.dishStore import (
     get_cached_dish, cache_dish, get_cached_place, cache_place,
     normalize_course, extract_dietary_tags, classify_food_type, list_all_dishes, COURSES,
@@ -29,6 +28,8 @@ from functions import enrichment, deeplClient
 from functions import sentenceCheck as sentence_check
 from functions import wordLookup as word_lookup
 from functions.rateLimit import RateLimitMiddleware
+from functions.originCheck import OriginCheckMiddleware, allowed_origins
+from functions import retention
 from functions.settingNames import SettingName, OptionalSettingName, canonical_setting, is_setting_name
 import base64
 import tempfile
@@ -37,28 +38,36 @@ import cohere
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    import asyncio
+
     # Preload Whisper so the first spoken utterance isn't slow. Set
     # WHISPER_PRELOAD=0 to skip this and load lazily instead.
     if os.getenv("WHISPER_PRELOAD", "1") == "1":
-        import asyncio
-
         from functions.speechToText import warm_up
 
         await asyncio.to_thread(warm_up)
+    # Deletes history older than HISTORY_KEEP_DAYS (functions/retention.py).
+    sweeper = asyncio.create_task(retention.sweep_forever())
     yield
+    sweeper.cancel()
 
 
 app = FastAPI(title="KD Translate APP", lifespan=lifespan)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# The app's pages and API share one address, so no other website needs to
+# call the API. ALLOWED_ORIGINS lists any that should (a frontend hosted
+# elsewhere); only then are cross-site browser calls permitted at all.
+if allowed_origins():
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=sorted(allowed_origins()),
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 # Limits per visitor on the calls that cost money (see functions/rateLimit.py).
 app.add_middleware(RateLimitMiddleware)
+# Added last, so it runs first: refuses calls made from other websites.
+app.add_middleware(OriginCheckMiddleware)
 
 # WebSocket route for real-time interpretation: /translate/realtime
 app.include_router(realtime_router)
@@ -403,8 +412,7 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
                     pass  # PaddleOCR failing is not fatal either -- proceed with no hint at all
 
         # Sent directly as a data URI -- never touches any external image
-        # host, nothing persists past this one request beyond what
-        # save_image() explicitly writes below.
+        # host, and the photo isn't kept after this request.
         data_uri = f"data:image/jpeg;base64,{req.image_base64}"
 
         result = analyze_image(
@@ -582,8 +590,6 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
                 translated_text, _ = parse_translation_response(translated_text)
             summary_source = extracted
             summary_translated = translated_text
-
-        image_filename = save_image(raw_bytes)
 
         if summary_source:
             record_translation(

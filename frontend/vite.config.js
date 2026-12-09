@@ -2,6 +2,17 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// The dev proxy sends requests on as if they were made to :8000, so their
+// Origin has to say :8000 too -- the backend refuses calls whose Origin is
+// a different address than the one they were sent to.
+function sameOrigin(proxy) {
+  const rewrite = (proxyReq) => {
+    if (proxyReq.getHeader('origin')) proxyReq.setHeader('origin', 'http://localhost:8000')
+  }
+  proxy.on('proxyReq', rewrite)
+  proxy.on('proxyReqWs', rewrite)
+}
+
 export default defineConfig({
   plugins: [
     vue(),
@@ -61,6 +72,7 @@ export default defineConfig({
         target: 'http://localhost:8000',
         changeOrigin: true,
         ws: true,
+        configure: sameOrigin,
       },
       // The menu-browser page's dish listing -- added later than
       // /translate and easy to miss here since it isn't under that
@@ -69,12 +81,14 @@ export default defineConfig({
       '/dishes': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+        configure: sameOrigin,
       },
       // Same reasoning as /dishes above -- not under /translate, so
       // needs its own proxy entry or local dev 404s on it specifically.
       '/detect-regions': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+        configure: sameOrigin,
       },
     },
   },
