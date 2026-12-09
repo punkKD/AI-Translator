@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import FeatureCard from '../components/FeatureCard.vue'
+import YourDataSheet from '../components/YourDataSheet.vue'
 import { shortFor } from '../constants/languages'
 import { useInstallPrompt } from '../composables/useInstallPrompt'
 import { useTheme } from '../composables/useTheme'
@@ -18,6 +19,7 @@ const install = useInstallPrompt()
 const iosDismissed = ref(false)
 const { theme, toggle: toggleTheme } = useTheme()
 const { travel, toggle: toggleTravel } = useTravelMode()
+const showData = ref(false)
 
 function openText() {
   emit('navigate', 'text', quickText.value)
@@ -170,6 +172,11 @@ function openText() {
     </FeatureCard>
 
     <p class="ai-note">Translations are made by AI and can be wrong. Check anything important with a person.</p>
+    <button class="data-link" @click="showData = true">Your data</button>
+
+    <Teleport to="body">
+      <YourDataSheet v-if="showData" @close="showData = false" />
+    </Teleport>
   </div>
 </template>
 
@@ -363,5 +370,19 @@ function openText() {
   text-align: center;
   font-size: 12px;
   color: var(--text-placeholder);
+}
+
+.data-link {
+  align-self: center;
+  margin-top: 6px;
+  background: none;
+  border: none;
+  padding: 6px 10px;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 </style>

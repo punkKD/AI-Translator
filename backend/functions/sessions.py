@@ -224,6 +224,29 @@ def delete_session(session_id: str, device_id: Optional[str] = None) -> bool:
     return True
 
 
+def clear_sessions_where(predicate) -> int:
+    """Removes every session whose record matches predicate(record), with
+    its audio. Unreadable files are left alone. Returns how many went."""
+    from functions.audioStore import audio_path_for
+
+    if not SESSIONS_DIR.exists():
+        return 0
+
+    count = 0
+    for path in list(SESSIONS_DIR.glob("*/*.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if not predicate(record):
+            continue
+        path.unlink(missing_ok=True)
+        if record.get("audio_filename"):
+            audio_path_for(record.get("id") or path.stem).unlink(missing_ok=True)
+        count += 1
+    return count
+
+
 def clear_all_sessions(device_id: Optional[str] = None) -> int:
     """Removes every session's metadata AND audio. Returns how many were
     removed. Each session already lives in its own file (unlike the

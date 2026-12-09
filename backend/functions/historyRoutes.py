@@ -36,11 +36,30 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from functions.storage import iter_records, delete_record, clear_channel, get_record, update_record
-from functions import sessions
+from functions import retention, sessions
 from functions.audioStore import audio_path_for, AUDIO_DIR
 from functions.translationMemory import get_memory
 
 router = APIRouter(prefix="/translate/history")
+
+
+# ----------------------------------------------------------- your data ----
+
+@router.get("/retention")
+def retention_policy():
+    """How long history is kept, for the "Your data" sheet. 0 = until deleted."""
+    return {"keep_days": retention.keep_days()}
+
+
+@router.delete("/all")
+def delete_all_my_data(device_id: str = ""):
+    """The "Delete all my data" button: everything this device made, in
+    every channel. A device id is required -- without one this would
+    delete everyone's history."""
+    device_id = device_id.strip()
+    if not device_id:
+        raise HTTPException(status_code=400, detail="device_id is required")
+    return retention.delete_device_data(device_id)
 
 
 def _owned_or_404(record: Optional[dict], device_id: Optional[str], not_found_detail: str) -> dict:
