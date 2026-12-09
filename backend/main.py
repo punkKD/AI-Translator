@@ -29,7 +29,7 @@ from functions import sentenceCheck as sentence_check
 from functions import wordLookup as word_lookup
 from functions.rateLimit import RateLimitMiddleware
 from functions.originCheck import OriginCheckMiddleware, allowed_origins
-from functions import retention
+from functions import retention, backup
 from functions.friendlyErrors import friendly_http_error
 from functions.settingNames import SettingName, OptionalSettingName, canonical_setting, is_setting_name
 import base64
@@ -49,8 +49,11 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(warm_up)
     # Deletes history older than HISTORY_KEEP_DAYS (functions/retention.py).
     sweeper = asyncio.create_task(retention.sweep_forever())
+    # A daily snapshot of data/ (functions/backup.py).
+    backups = asyncio.create_task(backup.backup_forever())
     yield
     sweeper.cancel()
+    backups.cancel()
 
 
 app = FastAPI(title="KD Translate APP", lifespan=lifespan)

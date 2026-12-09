@@ -90,5 +90,31 @@ want it in sync.
 
 ## Backups
 
-Everything worth keeping is in `data/` plus `.env`. Back up that folder
-(e.g. with the NAS's own backup app). `models/` re-downloads by itself.
+Everything worth keeping is in `data/` plus `.env`. `models/` re-downloads
+by itself.
+
+**Automatic:** the app saves a snapshot of `data/` once a day (glossaries,
+story pairs, History, caches) into `./backups`, as
+`kd-translate-<date>_<time>.tar.gz` (UTC time). It keeps the last 14 days
+plus the first snapshot of each of the last 6 months, and checks each one
+after writing it. Voice recordings are left out unless
+`BACKUP_RECORDINGS=1`. Settings are in `.env` (see `.env.example`).
+
+`./backups` is on the same disk as `data/`, so it covers mistakes and bad
+updates but not a failed disk. For that, set `BACKUP_DIR` in `.env` to a
+folder on another drive, or one the NAS's own backup/sync app copies
+elsewhere, then run `./deploy.sh`.
+
+`.env` isn't in the snapshots (it holds the API keys): keep a copy of it
+somewhere safe yourself.
+
+```sh
+docker compose logs kd-translate | grep Backup     # recent snapshots
+docker exec kd-translate python -m functions.backup  # make one now
+./restore.sh                                       # list snapshots
+./restore.sh backups/kd-translate-2026-12-09_030000.tar.gz
+```
+
+`restore.sh` stops the app, swaps in the snapshot's `data/`, and starts it
+again. The data from before is moved to `data.before-restore-<date>/`, not
+deleted, so a restore can be undone.

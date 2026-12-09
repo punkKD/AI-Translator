@@ -29,5 +29,8 @@ place_cache.json
 *.wav
 
 # Archives / backups
+backups/
+data.before-restore-*/
+*.tar.gz
 *.zip
 *.bundle

@@ -27,6 +27,7 @@ services:
     volumes:
       - ./models:/app/models # Whisper model, downloaded once
       - ./data:/app/data # history, audio, images, caches, glossaries
+      - ${BACKUP_DIR:-./backups}:/app/backups # daily snapshots of data/ (see DEPLOY.md)
     # Loopback only: Tailscale (host networking) reaches the app here; the
     # LAN Caddy reaches it over the compose network as kd-translate:8000.
     ports:
