@@ -64,6 +64,15 @@ const confirmDelete = ref(false)
 
 useBackLayer(() => form.value, () => (form.value = null))
 
+// The setting a new private entry starts with: the one most private
+// entries already use (the setting names themselves live only in .env and
+// the glossary, never in the code).
+function usualContext() {
+  const counts = {}
+  for (const e of g.entries.value) if (e.scope === 'private' && e.context) counts[e.context] = (counts[e.context] || 0) + 1
+  return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || ''
+}
+
 function openNew(prefill = {}) {
   formError.value = ''
   confirmDelete.value = false
@@ -73,7 +82,7 @@ function openNew(prefill = {}) {
     en: prefill.en || '',
     zh: prefill.zh || '',
     scope: prefill.scope || tab.value,
-    context: prefill.context || 'wmd',
+    context: prefill.context || usualContext(),
     source_lang: prefill.source_lang || 'ko',
   }
 }
@@ -88,7 +97,7 @@ function openEdit(entry) {
     en: t.en || t.default || '',
     zh: t.zh || '',
     scope: entry.scope,
-    context: entry.context || 'wmd',
+    context: entry.context || usualContext(),
     source_lang: entry.source_lang || 'ko',
   }
 }
@@ -101,7 +110,7 @@ async function save() {
     return
   }
   if (f.scope === 'private' && !f.context.trim()) {
-    formError.value = 'A private entry needs the setting it applies to (e.g. wmd).'
+    formError.value = 'A private entry needs the custom setting it applies to.'
     return
   }
   saving.value = true
@@ -203,7 +212,7 @@ onMounted(async () => {
       </div>
       <p class="hint">
         {{ tab === 'private'
-          ? 'Only used when the setting matches (e.g. wmd). Never shown to anyone without the PIN.'
+          ? 'Only used when the custom setting matches. Never shown to anyone without the PIN.'
           : 'Used in every translation. Only add words that always translate the same way.' }}
       </p>
 
@@ -260,7 +269,7 @@ onMounted(async () => {
           </label>
           <label v-if="form.scope === 'private'" class="field">
             <span>Setting</span>
-            <input v-model="form.context" placeholder="wmd" autocapitalize="off" />
+            <input v-model="form.context" placeholder="Custom setting" autocapitalize="off" />
           </label>
         </div>
 

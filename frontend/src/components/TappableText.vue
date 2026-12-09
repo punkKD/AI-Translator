@@ -40,7 +40,7 @@ function wordSegments(chunk) {
 
 const segments = computed(() => {
   const text = props.text || ''
-  // Glossary translations first (longest first so "the man of mission"
+  // Glossary translations first (longest first so "the head office"
   // isn't split up by a shorter overlapping rule).
   const spans = []
   const lower = text.toLowerCase()

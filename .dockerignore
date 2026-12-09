@@ -7,7 +7,7 @@
 models/
 data/
 .env
-# Private glossary, story pairs and backups: they belong in ./data on the
+# Private glossary, reference pairs and backups: they belong in ./data on the
 # NAS (mounted at runtime), never baked into the image.
 backend/scripts/data/
 **/glossary*.json*

@@ -32,7 +32,7 @@ Changes are listed in [CHANGELOG.md](CHANGELOG.md).
   everywhere. Edit them in the app (book icon on Home), behind
   `ADMIN_PIN`, or tap a word in a translation to add it.
 - **Similar examples**: under the settings in `EXAMPLE_CONTEXTS`, the most
-  similar past translations (imported story pairs and verified ones) are
+  similar past translations (imported reference pairs and verified ones) are
   shown to the AI as a guide for wording and style.
 - **Under every result**: tap any word for its meaning in that sentence,
   Listen, pronunciation (Korean romanization, pinyin), a back-translation
@@ -94,7 +94,7 @@ backend/
 │   ├── backup.py           # daily snapshots of data/
 │   ├── originCheck.py, rateLimit.py, friendlyErrors.py
 │   └── languages.py, tokenize.py, textFormatter.py
-├── scripts/                # import_story_letters, manage_glossary, align_corpus, ...
+├── scripts/                # import_reference_pairs, manage_glossary, align_corpus, ...
 └── requirements.txt
 
 frontend/
@@ -146,5 +146,5 @@ install.
 
 ## Private data
 
-The glossaries, story pairs and everything in `data/` stay on the server
+The glossaries, reference pairs and everything in `data/` stay on the server
 and are never committed to this repository.

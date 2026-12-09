@@ -92,7 +92,8 @@ watch(
 // From a translation, a word can go straight into the glossary.
 function addToGlossary() {
   const opened = w.value
-  const custom = opened.context && opened.context !== 'General' ? opened.context : 'wmd'
+  // Empty: the glossary form fills in the usual private setting.
+  const custom = opened.context && opened.context !== 'General' ? opened.context : ''
   glossaryDraft.value = {
     term: opened.sourceLang ? result.value?.meaning || '' : opened.word,
     en: opened.lang === 'en' ? opened.word : '',

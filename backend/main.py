@@ -153,7 +153,7 @@ class ImageTranslateRequest(BaseModel):
     # SEPARATE from `context` below: these answer two different questions
     # ("what am I looking at" vs. "what register/glossary rules should
     # translation use"), and conflating them into one field meant a user
-    # could never say "this is a menu, AND use my WMD glossary terms" at
+    # could never say "this is a menu, AND use my own glossary terms" at
     # the same time -- selecting one silently overwrote the other.
     image_context: str = "General"
     image_location: str = "Unknown"
@@ -163,7 +163,7 @@ class ImageTranslateRequest(BaseModel):
     # context and RealtimeView's SettingSelect: General/Office/Sermon/a
     # custom free-text value/etc. Drives glossary scoping (find_matches())
     # and translation-memory/history scoping, same as everywhere else in
-    # the app. Typing a custom value here (e.g. "wmd") is how a glossary
+    # the app. Typing a custom value here (e.g. "myorg") is how a glossary
     # entry scoped to that context gets applied to image-scanned content.
     context: SettingName = "General"
     # For the places lookup (restaurant/landmark categories) -- both

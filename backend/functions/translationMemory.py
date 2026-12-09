@@ -278,7 +278,7 @@ def split_paragraphs(text: str) -> list[str]:
     data. Tries blank-line breaks first (the conventional sense of
     "paragraph"); if that finds none (a single block with no blank lines),
     falls back to splitting on single newlines -- matching the imported
-    story-letters corpus's own style, where each line is one complete
+    reference pairs' usual style, where each line is one complete
     thought rather than being separated by blank lines.
     """
     import re

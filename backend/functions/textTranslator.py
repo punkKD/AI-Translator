@@ -57,7 +57,7 @@ def translate_adaptive(text: str, source_lang: str, target_lang: str, context: s
     "casual", or None/"auto" to follow the source."""
     from functions.examples import build_examples_block
 
-    # Glossary check runs on the RAW codes/context (e.g. "ko", "wmd") --
+    # Glossary check runs on the RAW codes/context (e.g. "ko", "myorg") --
     # before name_for() converts them for the prompt's own readability.
     glossary_matches = find_matches(text, source_lang, target_lang, context)
     glossary_block = build_glossary_instruction(

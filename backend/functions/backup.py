@@ -1,6 +1,6 @@
 """Automatic backups of the data folder.
 
-The glossaries, story pairs, History and caches live only in data/ on the
+The glossaries, reference pairs, History and caches live only in data/ on the
 server (never in git), so this keeps dated copies of it:
 
   - one snapshot a day, made by the app itself (no cron needed): when it

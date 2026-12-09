@@ -35,15 +35,16 @@ Copy the files that are never in git into `data/` (from the PC's
 
 | File | What |
 | --- | --- |
-| `glossary.json` | private glossary (only used under the `wmd` setting) |
+| `glossary.json` | private glossary (only used under your own custom setting) |
 | `glossary.public.json` | public glossary (used everywhere) |
-| `story_pairs_paragraphs.jsonl` | story pairs, for memory and similar examples |
+| `reference_pairs.jsonl` | your own translated pairs, for memory and similar examples (optional) |
 
-Then start everything and import the story pairs once:
+Set `EXAMPLE_CONTEXTS` in `.env` to your custom setting, then start
+everything and import the reference pairs once:
 
 ```sh
 ./deploy.sh
-docker exec kd-translate python scripts/import_story_letters.py /app/data/story_pairs_paragraphs.jsonl
+docker exec kd-translate python scripts/import_reference_pairs.py /app/data/reference_pairs.jsonl
 docker compose restart kd-translate
 ```
 
@@ -94,7 +95,7 @@ Everything worth keeping is in `data/` plus `.env`. `models/` re-downloads
 by itself.
 
 **Automatic:** the app saves a snapshot of `data/` once a day (glossaries,
-story pairs, History, caches) into `./backups`, as
+reference pairs, History, caches) into `./backups`, as
 `kd-translate-<date>_<time>.tar.gz` (UTC time). It keeps the last 14 days
 plus the first snapshot of each of the last 6 months, and checks each one
 after writing it. Voice recordings are left out unless

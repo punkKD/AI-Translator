@@ -8,12 +8,12 @@ similarity -- and shows them to the model as reference, so it follows the
 same terminology and style while still translating the new text itself.
 
 Source of examples: the translation memory bucket for the same language
-pair and setting (imported story pairs plus the user's own translations,
+pair and setting (imported reference pairs plus the user's own translations,
 verified ones preferred). Multi-line records whose line counts match on
 both sides are also indexed line by line, since a single matching line is
 a far better example than a whole paragraph that happens to contain it.
 
-Only used for the settings in EXAMPLE_CONTEXTS (default "wmd"): the
+Only used for the settings in EXAMPLE_CONTEXTS in .env (none by default): the
 examples are sent to the AI provider along with the text, so this stays
 opt-in per setting.
 
@@ -32,7 +32,7 @@ from functions.tokenize import split_sentences
 from functions.translationMemory import get_memory
 
 EXAMPLE_CONTEXTS = {
-    c.strip().lower() for c in os.getenv("EXAMPLE_CONTEXTS", "wmd").split(",") if c.strip()
+    c.strip().lower() for c in os.getenv("EXAMPLE_CONTEXTS", "").split(",") if c.strip()
 }
 # The language the opted-in material was written in. Pairs between two
 # other languages are linked through it (see _anchored_index).

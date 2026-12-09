@@ -1,45 +1,39 @@
-"""Imports the aligned pairs extracted from storyLetters_full_2018_2026.txt
-(see the story-letters-ingestion parser) into the app's real storage
-format, so translation memory and align_corpus.py can use them.
+"""Imports your own translated pairs (reference pairs) into the app's
+storage, so translation memory, similar examples and align_corpus.py can
+use them.
+
+Input: a JSONL file, one pair per line:
+    {"lang_a": "ko", "text_a": "...", "lang_b": "en", "text_b": "..."}
 
 Deliberately does NOT touch anything else in the app:
   * Written with channel="imported" -- a value distinct from "text",
     "realtime", "dictation", "image". historyRoutes.py's list endpoints
-    already filter strictly to specific channel values (e.g.
-    `r.get("channel") == "text"` for the Text History page), so imported
-    records are automatically excluded from the History UI with no code
-    changes needed elsewhere -- confirmed by reading that filtering logic
-    directly rather than assumed.
-  * translationMemory.py rebuilds its ENTIRE index from storage.iter_records()
-    on first use (see TranslationMemory._ensure_loaded()), and
-    align_corpus.py reads the same way with no channel filter -- so simply
-    writing correctly-shaped records via record_translation() is enough
-    for both to pick this corpus up automatically. No separate "add to
-    memory" step needed.
+    filter strictly to specific channel values, so imported records never
+    show up in anyone's History.
+  * translationMemory.py rebuilds its index from storage.iter_records() on
+    first use, and align_corpus.py reads the same way, so writing
+    correctly-shaped records via record_translation() is enough for both
+    to pick them up. No separate "add to memory" step.
 
-Each pair is written in BOTH directions (source_lang/target_lang swapped),
-since a user might translate ko->en OR en->ko through the live app, and
-translation memory buckets strictly by (source_lang, target_lang, context)
--- a one-directional import would only ever serve half of the real use.
+Each pair is written in BOTH directions, since translation memory buckets
+strictly by (source_lang, target_lang, context) and a one-directional
+import would only ever serve half of the real use.
 
-Written under the "wmd" setting only (override with --contexts): the
-story pairs are private material, so they should only ever answer or
-inform translations made under that setting -- never "General". They
-feed both translation memory (near-identical reuse) and the similar-
-examples index (functions/examples.py).
+Written only under the settings in EXAMPLE_CONTEXTS from .env (or
+--contexts): reference pairs are usually private material, so they should
+only answer or inform translations made under your own custom setting --
+never "General". They feed both translation memory (near-identical reuse)
+and the similar-examples index (functions/examples.py).
 
 Safe to re-run: pairs already imported (same text, direction and
 setting) are skipped, so importing an updated file only adds the new ones.
 
-Timestamps on imported records are the IMPORT time, not the original
-letter's date -- deliberately simplified, since neither translation memory
-lookups nor align_corpus.py's training care about timestamp at all; it
-only affects which day-file the record physically lands in, which doesn't
-need historical accuracy for either consumer.
+Timestamps on imported records are the import time; neither translation
+memory nor align_corpus.py uses them.
 
-Usage (run inside the backend container so it can import functions.storage):
-    docker exec kd-translate python scripts/import_story_letters.py /app/data/story_pairs_paragraphs.jsonl
-    docker exec kd-translate python scripts/import_story_letters.py FILE --contexts wmd,General
+Usage (inside the backend container, which has .env loaded):
+    docker exec kd-translate python scripts/import_reference_pairs.py /app/data/reference_pairs.jsonl
+    docker exec kd-translate python scripts/import_reference_pairs.py FILE --contexts myorg
 """
 
 import argparse
@@ -51,8 +45,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from functions.storage import record_translation, iter_records  # noqa: E402
+import os  # noqa: E402
 
-IMPORT_CONTEXTS = ["wmd"]
+# Your own custom setting(s), from .env -- never written in the code.
+IMPORT_CONTEXTS = [c.strip() for c in os.getenv("EXAMPLE_CONTEXTS", "").split(",") if c.strip()]
 
 
 def _key(source_text: str, source_lang: str, target_lang: str, context: str) -> tuple:
@@ -134,9 +130,13 @@ def main(pairs_path: str, contexts: list[str] = IMPORT_CONTEXTS) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Import aligned story pairs into translation storage.")
+    parser = argparse.ArgumentParser(description="Import reference pairs into translation storage.")
     parser.add_argument("pairs_path")
     parser.add_argument("--contexts", default=",".join(IMPORT_CONTEXTS),
-                        help="comma-separated settings to import under (default: wmd)")
+                        help="comma-separated settings to import under (default: EXAMPLE_CONTEXTS from .env)")
     args = parser.parse_args()
-    main(args.pairs_path, [c.strip() for c in args.contexts.split(",") if c.strip()])
+    chosen = [c.strip() for c in args.contexts.split(",") if c.strip()]
+    if not chosen:
+        print("No setting to import under: set EXAMPLE_CONTEXTS in .env, or pass --contexts.")
+        sys.exit(1)
+    main(args.pairs_path, chosen)

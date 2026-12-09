@@ -10,7 +10,7 @@ if [ ! -f .env ]; then
   exit 1
 fi
 
-for key in COMPOSE_PROFILES LAN_IP DEEPL_API_KEY; do
+for key in COMPOSE_PROFILES LAN_IP DEEPL_API_KEY EXAMPLE_CONTEXTS; do
   grep -q "^\(export \)\?$key=" .env || echo "Note: $key is missing from .env -- see .env.example."
 done
 

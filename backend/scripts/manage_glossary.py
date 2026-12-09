@@ -5,20 +5,20 @@ Three usage patterns:
 
 1. Pin to ONE specific target language (original behaviour):
     python scripts/manage_glossary.py add \\
-        --term 선생님 --translation "The Teacher" \\
-        --source-lang ko --target-lang en --context wmd
+        --term 대표님 --translation "the CEO" \\
+        --source-lang ko --target-lang en --context myorg
 
 2. Apply VERBATIM no matter what language you're translating into --
    for a name or title that should stay fixed everywhere (omit --target-lang):
     python scripts/manage_glossary.py add \\
-        --term 선생님 --translation "The Teacher" \\
-        --source-lang ko --context wmd
+        --term 대표님 --translation "the CEO" \\
+        --source-lang ko --context myorg
 
 3. Apply with a CORRECT translation per target language (repeat --map,
    optionally add --default for languages not explicitly listed):
     python scripts/manage_glossary.py add \\
-        --term 선생님 --source-lang ko --context wmd \\
-        --map en="The Teacher" --map fr="Le Professeur" --default Teacher
+        --term 대표님 --source-lang ko --context myorg \\
+        --map en="the CEO" --map fr="le PDG" --default CEO
 
 4. Public term, used in EVERY translation (no context):
     python scripts/manage_glossary.py add \\
@@ -98,14 +98,14 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_add = sub.add_parser("add", help="Add a forced-translation entry")
-    p_add.add_argument("--term", required=True, help="Source-language term, e.g. 선생님")
+    p_add.add_argument("--term", required=True, help="Source-language term, e.g. 대표님")
     p_add.add_argument("--translation", default=None, help='Verbatim forced translation, applies to any target language unless --target-lang is set')
     p_add.add_argument("--map", action="append", default=None, metavar="LANG=TEXT",
-                        help='Per-language forced translation, repeatable, e.g. --map en="The Teacher" --map fr="Le Professeur"')
+                        help='Per-language forced translation, repeatable, e.g. --map en="the CEO" --map fr="le PDG"')
     p_add.add_argument("--default", default=None, help="Fallback text for --map when the target language isn't listed")
     p_add.add_argument("--source-lang", required=True, help="e.g. ko")
     p_add.add_argument("--target-lang", default=None, help="e.g. en. Omit to apply to ANY target language.")
-    p_add.add_argument("--context", default=None, help='Restrict to one setting, e.g. "wmd". Omit for any setting.')
+    p_add.add_argument("--context", default=None, help='Restrict to one setting, e.g. "myorg". Omit for any setting.')
     p_add.add_argument("--scope", choices=["private", "public"], default=None,
                        help="private (needs --context; only used when that setting is typed) or public "
                             "(used everywhere). Default: private if --context is given, else public.")

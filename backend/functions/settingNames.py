@@ -1,6 +1,6 @@
 """Other names for a custom setting.
 
-A custom setting such as "wmd" can also be typed by its local names --
+A custom setting such as "myorg" can also be typed by its local names --
 in Korean, Chinese, romanised -- and the app treats them as the same
 setting: same glossary, same examples, same translation memory, same
 History label.
@@ -8,7 +8,7 @@ History label.
 The names are NOT in the code (this repo is public, and the names would
 say what a private setting is about). They come from the server's .env:
 
-    SETTING_NAMES=wmd: name1, name2, name3; other: name4
+    SETTING_NAMES=myorg: name1, name2, name3; other: name4
 
 Matching ignores case, spaces and hyphens, so "Seoul-Station",
 "seoul station" and "SEOULSTATION" are one name. The setting's own
@@ -27,7 +27,7 @@ def _key(name: str) -> str:
 
 
 def parse_names(spec: str) -> dict[str, str]:
-    """'wmd: a, b; x: c' -> {key(a): 'wmd', key(b): 'wmd', key(wmd): 'wmd', ...}"""
+    """'myorg: a, b; x: c' -> {key(a): 'myorg', key(b): 'myorg', key(myorg): 'myorg', ...}"""
     names: dict[str, str] = {}
     for group in (spec or "").split(";"):
         if ":" not in group:

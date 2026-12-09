@@ -6,10 +6,17 @@ date (or a version) and start a new empty one.
 
 ## Unreleased
 
+### Changed
+- Private material is kept out of the public code: imported translation
+  pairs are now called reference pairs (`scripts/import_reference_pairs.py`), the
+  private setting name is read only from `.env` (`EXAMPLE_CONTEXTS`, no
+  longer defaulting to it), and code examples that came from the private
+  glossary were replaced with neutral ones.
+
 ## 2026-12-09
 
 ### Added
-- Daily backups of the server's data (glossaries, story pairs, History),
+- Daily backups of the server's data (glossaries, reference pairs, History),
   keeping 14 days plus one a month for 6 months, and `restore.sh` to put
   one back.
 - Automatic deletion of History after `HISTORY_KEEP_DAYS`, and

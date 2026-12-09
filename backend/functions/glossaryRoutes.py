@@ -58,7 +58,7 @@ def _require_pin(pin: Optional[str]) -> None:
 
 class GlossaryEntryIn(BaseModel):
     term: str
-    # Text for each target language, e.g. {"en": "Wolmyeongdong", "zh": "月明洞"}.
+    # Text for each target language, e.g. {"en": "Seoul Station", "zh": "首尔站"}.
     # "default" (optional) applies to any other target language.
     translations: dict[str, str]
     source_lang: str = "ko"
