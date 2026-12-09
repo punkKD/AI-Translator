@@ -26,101 +26,97 @@ import { useVoiceRecording } from './useVoiceRecording'
 export function useConversation({ context, readAloud = () => true }) {
   const deviceId = useDeviceId()
   const { recordVoices } = useVoiceRecording()
-  let recording = false // whether the current turn's audio is being kept
   const langs = ref({ me: 'en', them: 'ko' })
   // { id, side, lang, original, translated, recordId, pending, error }
   const turns = ref([])
   const activeSide = ref(null) // 'me' | 'them' | null
   const isConnecting = ref(false)
   const interim = ref('')
+  // The side whose last words are still being transcribed after the tap.
+  const finishing = ref(null)
   const errorMessage = ref('')
   const speakAloud = ref(true)
   const playing = ref(null) // { id, slow } while a turn is being replayed
 
-  let socket = null
-  let transcript = ''
-  let audioResolve = null
+  // The mic session in progress. Each tap gets its own, so one side's last
+  // words can still be finishing while the other side already talks.
+  let session = null
 
   const other = (side) => (side === 'me' ? 'them' : 'me')
 
-  function handleMessage(event) {
-    let msg
-    try {
-      msg = JSON.parse(event.data)
-    } catch {
-      return
-    }
-    if (msg.type === 'ready') isConnecting.value = false
-    else if (msg.type === 'transcript') {
-      if (msg.final === false) interim.value = msg.text
-      else {
-        transcript = transcript ? `${transcript} ${msg.text}` : msg.text
-        interim.value = ''
+  function handlerFor(state) {
+    return (event) => {
+      let msg
+      try {
+        msg = JSON.parse(event.data)
+      } catch {
+        return
       }
-    } else if (msg.type === 'audio_saved') {
-      audioResolve?.(msg.audio_id)
-      audioResolve = null
-    } else if (msg.type === 'error') errorMessage.value = msg.message || 'Something went wrong.'
+      const live = session === state
+      if (msg.type === 'ready') {
+        if (live) isConnecting.value = false
+      } else if (msg.type === 'transcript') {
+        if (msg.final === false) {
+          state.interim = msg.text
+          if (live) interim.value = msg.text
+        } else {
+          state.transcript = state.transcript ? `${state.transcript} ${msg.text}` : msg.text
+          state.interim = ''
+          if (live) interim.value = ''
+        }
+      } else if (msg.type === 'audio_saved') {
+        state.audioId = msg.audio_id
+      } else if (msg.type === 'error') errorMessage.value = msg.message || 'Something went wrong.'
+    }
   }
 
   async function start(side) {
-    if (activeSide.value) await stop()
+    if (activeSide.value) stop() // its last words finish in the background
     errorMessage.value = ''
-    transcript = ''
     interim.value = ''
     stopPlayback() // don't transcribe the phone reading the last turn aloud
     isConnecting.value = true
     activeSide.value = side
-    socket = createAudioSocket({
-      onMessage: handleMessage,
+    const state = { side, transcript: '', interim: '', audioId: null, recording: recordVoices.value, socket: null }
+    session = state
+    state.socket = createAudioSocket({
+      onMessage: handlerFor(state),
       onError: (message) => {
         errorMessage.value = message
         isConnecting.value = false
       },
       onClose: () => {
-        isConnecting.value = false
+        if (session === state) isConnecting.value = false
       },
     })
-    recording = recordVoices.value
-    const ok = await socket.start({
+    const ok = await state.socket.start({
       source_lang: langs.value[side],
       target_lang: langs.value[other(side)],
       mode: 'dictation',
       device_id: deviceId,
-      record: recording, // off unless switched on (other people's voices)
+      record: state.recording, // off unless switched on (other people's voices)
     })
-    if (!ok) {
+    if (!ok && session === state) {
+      session = null
       activeSide.value = null
       isConnecting.value = false
     }
   }
 
-  function waitForAudioId(timeoutMs = 1200) {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        audioResolve = null
-        resolve(null)
-      }, timeoutMs)
-      audioResolve = (id) => {
-        clearTimeout(timer)
-        resolve(id)
-      }
-    })
-  }
-
   async function stop() {
-    const side = activeSide.value
-    if (!side) return
+    const state = session
+    if (!state || activeSide.value !== state.side) return
+    session = null
     activeSide.value = null
-    const audioPromise = recording ? waitForAudioId() : Promise.resolve(null)
-    socket?.stop()
-    socket = null
-    const audioId = await audioPromise
-    // The last words can arrive with the stop -- include any interim tail.
-    const text = [transcript, interim.value].filter(Boolean).join(' ').trim()
     interim.value = ''
-    transcript = ''
-    if (text) await translateTurn(side, text, audioId)
+    finishing.value = state.side
+    // Waits until the server has transcribed everything said, the last
+    // words included (and saved the recording, if on).
+    await state.socket.stop()
+    if (finishing.value === state.side) finishing.value = null
+    // Any interim tail is only left if the server didn't finish in time.
+    const text = [state.transcript, state.interim].filter(Boolean).join(' ').trim()
+    if (text) await translateTurn(state.side, text, state.recording ? state.audioId : null)
   }
 
   async function translateTurn(side, text, audioId = null) {
@@ -207,12 +203,12 @@ export function useConversation({ context, readAloud = () => true }) {
   }
 
   onUnmounted(() => {
-    socket?.stop()
+    session?.socket.stop()
     stopPlayback()
   })
 
   return {
-    langs, turns, activeSide, isConnecting, interim, errorMessage, speakAloud, playing,
+    langs, turns, activeSide, isConnecting, interim, finishing, errorMessage, speakAloud, playing,
     toggle, stop, swap, clear, translateTurn, replay, stopPlayback,
   }
 }

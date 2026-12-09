@@ -71,6 +71,7 @@ const themLines = linesFor('them')
 
 function micLabel(side) {
   if (convo.activeSide.value === side) return convo.isConnecting.value ? 'Starting…' : 'Tap when done'
+  if (convo.finishing.value === side) return 'Finishing…'
   return `Speak ${labelFor(convo.langs.value[side])}`
 }
 </script>

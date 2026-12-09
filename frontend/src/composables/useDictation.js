@@ -12,8 +12,8 @@ import { useDeviceId } from './useDeviceId'
  * Audio linking: the server now records dictation audio too (previously it
  * didn't record anything in dictation mode). When the mic is stopped, the
  * server finalizes that WAV and sends back {"type":"audio_saved","audio_id"}
- * once it's ready. stop() waits briefly for that id (or a safe timeout) and
- * attaches it to the FINAL translate() call only -- not the periodic 10s
+ * once it's ready, then "stopped" once the last words are transcribed.
+ * stop() waits for that (createAudioSocket's stop()) and attaches the id to the FINAL translate() call only -- not the periodic 10s
  * preview calls made while still recording -- so the resulting Text History
  * entry gets a playable recording linked to it, matching how a normal
  * realtime session gets one.
@@ -34,9 +34,6 @@ export function useDictation(t) {
   let baseText = '' // sourceText content that existed before recording started
 
   let lastAudioId = null
-  // Resolved once the server's "audio_saved" message arrives; stop() awaits
-  // this (with a timeout fallback) so it knows the id before translating.
-  let pendingAudioResolve = null
 
   function handleMessage(event) {
     let msg
@@ -74,8 +71,6 @@ export function useDictation(t) {
 
       case 'audio_saved':
         lastAudioId = msg.audio_id
-        pendingAudioResolve?.(msg.audio_id)
-        pendingAudioResolve = null
         break
 
       case 'error':
@@ -116,24 +111,6 @@ export function useDictation(t) {
     periodicTimer = null
   }
 
-  /** Resolves with the audio id once "audio_saved" arrives, or null if it
-   * doesn't show up within timeoutMs (e.g. the clip was too short to keep --
-   * the server silently skips sending audio_saved in that case, which is a
-   * valid outcome, not an error). */
-  function waitForAudioId(timeoutMs = 900) {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        pendingAudioResolve = null
-        resolve(null)
-      }, timeoutMs)
-
-      pendingAudioResolve = (id) => {
-        clearTimeout(timer)
-        resolve(id)
-      }
-    })
-  }
-
   async function start() {
     errorMessage.value = ''
     isConnecting.value = true
@@ -165,13 +142,10 @@ export function useDictation(t) {
     isRecording.value = false
     stopPeriodicTranslate()
 
-    // Ask the server to stop, then wait briefly for it to tell us the
-    // finished clip's id (createAudioSocket's own stop() sends the "stop"
-    // message and closes the socket itself ~900ms later, giving the server
-    // room to reply first).
-    const audioPromise = waitForAudioId()
-    socketHandle?.stop()
-    const audioId = await audioPromise
+    // Wait until the server has transcribed the last words and saved the
+    // clip (its id arrives as "audio_saved" before "stopped").
+    await socketHandle?.stop()
+    const audioId = lastAudioId
 
     // Catch any trailing text that arrived after the last 10s tick, and
     // attach the recording to this one final translation.

@@ -11,6 +11,10 @@ export function createAudioSocket({ onMessage, onError, onClose }) {
   let workletNode = null
   let sourceNode = null
   let manualStop = false
+  let stoppedResolve = null
+
+  // How long stop() waits for the server to finish the last transcript.
+  const STOP_WAIT_MS = 20000
 
   function socketUrl() {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -63,9 +67,15 @@ export function createAudioSocket({ onMessage, onError, onClose }) {
     socket.binaryType = 'arraybuffer'
 
     socket.onopen = () => send({ type: 'config', ...config })
-    socket.onmessage = onMessage
+    socket.onmessage = (event) => {
+      onMessage(event)
+      if (stoppedResolve && typeof event.data === 'string' && event.data.includes('"stopped"')) {
+        stoppedResolve()
+      }
+    }
     socket.onerror = () => onError('Lost connection to the translation server.')
     socket.onclose = () => {
+      stoppedResolve?.()
       teardownAudio()
       onClose(manualStop)
     }
@@ -97,17 +107,31 @@ export function createAudioSocket({ onMessage, onError, onClose }) {
     }
   }
 
+  /**
+   * Stops the mic at once. The server then finishes transcribing and
+   * translating what was still in progress (usually the last words) and
+   * says "stopped"; only then is the socket closed, so nothing is cut off.
+   * Resolves when that's done -- every result has arrived by then.
+   */
   function stop() {
     manualStop = true
-
-    if (socket?.readyState === WebSocket.OPEN) {
-      send({ type: 'stop' })
-      setTimeout(() => socket?.close(), 900)
-    } else {
-      socket?.close()
-    }
-
     teardownAudio()
+    const ws = socket
+    if (ws?.readyState !== WebSocket.OPEN) {
+      ws?.close()
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        stoppedResolve = null
+        ws.close()
+        resolve()
+      }
+      const timer = setTimeout(done, STOP_WAIT_MS)
+      stoppedResolve = done
+      send({ type: 'stop' })
+    })
   }
 
   return { start, stop, send }

@@ -46,6 +46,9 @@ Server -> client:
       -- sent once, after "stop", only in "dictation" mode with content.
       audio_id has no extension; the file itself is "<audio_id>.wav".
   * {"type": "error", "message": ...}
+  * {"type": "stopped"}
+      -- the last message after "stop": every transcript and translation
+      has been sent and the session saved. Safe to close the socket.
 """
 
 import asyncio
@@ -74,6 +77,10 @@ router = APIRouter()
 # Recordings shorter than this are almost certainly an accidental tap
 # (mic opened and closed with nothing said) -- not worth keeping.
 MIN_KEEPABLE_AUDIO_S = 0.4
+
+# After "stop", how long to wait for the last transcripts and translations
+# before saving and saying "stopped" anyway.
+STOP_WAIT_S = 30.0
 
 
 @dataclass
@@ -344,7 +351,16 @@ async def realtime_ws(ws: WebSocket) -> None:
                     if audio is not None and active_turn_id is not None:
                         spawn(handle_utterance(audio, active_turn_id, is_final=True, offset_seconds=active_turn_offset))
                     active_turn_id = None
+                    # Finish what's still being transcribed and translated
+                    # first -- usually the last thing said, right before
+                    # the tap -- so it's sent and saved, not cut off.
+                    if pending:
+                        await asyncio.wait(list(pending), timeout=STOP_WAIT_S)
                     await finalize_recording()
+                    try:
+                        await ws.send_json({"type": "stopped"})
+                    except Exception:
+                        pass  # the client already went
                 continue
 
             # --- Audio frames ---
