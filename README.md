@@ -1,124 +1,150 @@
 # KD Translate
 
-Mobile-first translate app: text, documents, face-to-face conversation,
-live speech interpretation, dictation, menu and image scanning, a phrasebook,
-translation memory, private and public glossaries, and history (with audio).
-Vue 3 PWA frontend, FastAPI backend, DeepL and Cohere for translation,
-faster-whisper for local speech-to-text.
+A mobile-first translator that runs on your own server (a home NAS) and
+installs on your phone as an app.
 
-> The `README.md` previously in this repo was a leftover from the very
-> first scaffold, before any of the features below existed. This one
-> reflects the actual current state. See `INTEGRATION_NOTES.md` for the
-> full round-by-round history of what was built and why.
+- **Text**: translate, with notes on nuance, a Formal / Casual switch,
+  and tools under every result
+- **Camera**: point at a sign or menu and see the translation laid over
+  the photo; menus come back as a list of dishes with diet tags
+- **Talk**: a split screen for two people, one mic each, translated and
+  read aloud
+- **Real-time**: live interpretation of someone speaking, with a saved
+  transcript
+- **Documents**: Word, PowerPoint, Excel, PDF and text files, with the
+  layout kept
+- **Saved**: a phrasebook, words you looked up, and flashcards, all kept
+  on the phone and usable offline
+
+Vue 3 PWA frontend, FastAPI backend. DeepL and Cohere translate, and
+faster-whisper turns speech into text on the server itself.
+
+Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## Features worth knowing
+
+**Translating**
+- **Translation memory** reuses an earlier translation of the same or
+  nearly the same text (92% or closer), per language pair and setting,
+  instead of asking the AI again.
+- **Glossary**: force specific terms to a fixed translation. Private
+  entries apply only under a matching setting; public ones apply
+  everywhere. Edit them in the app (book icon on Home), behind
+  `ADMIN_PIN`, or tap a word in a translation to add it.
+- **Similar examples**: under the settings in `EXAMPLE_CONTEXTS`, the most
+  similar past translations (imported story pairs and verified ones) are
+  shown to the AI as a guide for wording and style.
+- **Under every result**: tap any word for its meaning in that sentence,
+  Listen, pronunciation (Korean romanization, pinyin), a back-translation
+  check, Show (full screen, large type, flipped for the person across),
+  and save to the phrasebook.
+- **Check my sentence**: write something in the language you're learning
+  and get the natural version, what yours actually says, and why.
+
+**Speech**
+- **Real-time** shows a running translation of a long sentence (updated
+  every 10 seconds) and finalizes it when the speaker pauses.
+- **Noise handling**: speech is picked out with a speech detector (Silero),
+  mains hum and rumble are filtered out, steady background noise is gently
+  reduced, and quiet voices are raised before Whisper hears them.
+- **Talk** has listening help: their words in their language, replay,
+  slower, and tappable words.
+- **Voice recordings** in Talk and Real-time are off unless switched on.
+
+**Everyday use**
+- **Offline mode**: the phrasebook, word list and recent translations
+  keep working without a connection; a banner shows when the server
+  can't be reached.
+- **Travel mode** hides the glossary and setting tools for a plain
+  tourist translator.
+- **Share to the app**: the installed app appears in Android's share
+  sheet.
+- **History** of text translations and Real-time/Talk sessions (with
+  audio, if recorded), each replayable, exportable and deletable.
+
+**Privacy and safety**
+- History is kept per phone (an anonymous device ID), deleted
+  automatically after `HISTORY_KEEP_DAYS`, and can all be removed at once
+  with **Your data › Delete all my data** on Home. Photos aren't stored.
+- Only the app's own pages may call the API (`ALLOWED_ORIGINS` opens it
+  to other sites), and per-visitor rate limits cap the calls that cost
+  money.
+- Daily backups of the server's data, with a restore script (see
+  [DEPLOY.md](DEPLOY.md#backups)).
 
 ## Project structure
 
 ```
 backend/
-├── main.py                    # FastAPI app, /translate/text, /translate/image
+├── main.py                 # FastAPI app: text, image, regions, check, word, document routes
 ├── functions/
-│   ├── textTranslator.py      # Cohere prompts (nuanced text + fast speech)
-│   ├── speechToText.py        # faster-whisper singleton
-│   ├── audioBuffer.py         # VAD chunking + 10s interim re-translate
-│   ├── realtimeSocket.py      # /translate/realtime WebSocket
-│   ├── audioStore.py          # persists realtime session audio to WAV
-│   ├── sessions.py            # realtime session metadata (turns, timing)
-│   ├── storage.py             # append-only JSONL translation log
-│   ├── translationMemory.py   # exact/fuzzy reuse of past translations
-│   ├── glossary.py            # user-defined forced translations
-│   ├── historyRoutes.py       # REST endpoints for both History pages
-│   ├── tokenize.py            # language-aware tokenization
-│   └── languages.py           # ISO code <-> language name mapping
-├── scripts/
-│   ├── align_corpus.py        # IBM Model 1 word alignment (offline, manual)
-│   ├── manage_glossary.py     # CLI to add/list/remove glossary entries
-│   └── sync_to_s3.py          # optional, syncs the local log to S3
+│   ├── textTranslator.py   # Cohere prompts (detailed text and fast speech)
+│   ├── deeplClient.py      # DeepL: the fast path, and documents
+│   ├── cohereCall.py       # every Cohere call: retries and a concurrency cap
+│   ├── translationMemory.py, examples.py, glossary.py, settingNames.py
+│   ├── sentenceCheck.py, wordLookup.py
+│   ├── imageTextGrabber.py, googleVision.py, imageOcr.py, dishStore.py, enrichment.py
+│   ├── realtimeSocket.py   # /translate/realtime WebSocket (Real-time, Talk, dictation)
+│   ├── audioBuffer.py      # splits the mic stream into sentences
+│   ├── speechCleanup.py    # speech detection, hum filter, denoise, level
+│   ├── speechToText.py     # faster-whisper
+│   ├── audioStore.py, sessions.py, storage.py   # recordings, sessions, translation log
+│   ├── historyRoutes.py, glossaryRoutes.py
+│   ├── retention.py        # automatic deletion, Delete all my data
+│   ├── backup.py           # daily snapshots of data/
+│   ├── originCheck.py, rateLimit.py, friendlyErrors.py
+│   └── languages.py, tokenize.py, textFormatter.py
+├── scripts/                # import_story_letters, manage_glossary, align_corpus, ...
 └── requirements.txt
 
 frontend/
-├── public/
-│   ├── pcm-processor.js       # AudioWorklet: mic -> 16kHz Int16 PCM
-│   └── icons/                 # PWA icons
+├── public/pcm-processor.js # mic -> 16 kHz PCM (with an anti-alias filter)
 └── src/
-    ├── composables/
-    │   ├── useTranslate.js        # text translate state + API call
-    │   ├── useDictation.js        # text view's mic (transcribes in place)
-    │   ├── useRealtimeStream.js   # realtime interpretation session
-    │   ├── audioSocket.js         # shared mic-capture + WebSocket plumbing
-    │   └── useInstallPrompt.js    # native "Install app" button
-    ├── components/    # LanguageBar, TranslateInput, OutputCard,
-    │                  # SettingSelect, FeatureCard, RealtimeSessionDetail
-    └── views/         # HomeView, TextTranslateView, RealtimeView,
-                        # TextHistoryView, RealtimeHistoryView
+    ├── views/              # Home, Text, Camera, Menu, Talk, Real-time, Documents,
+    │                       # Phrasebook, Glossary, and the two History screens
+    ├── components/         # result tools, word sheet, overlays, tab bar, ...
+    ├── composables/        # state and API calls for each screen
+    ├── lib/                # quick translate, word lookup, offline store, errors
+    └── constants/          # languages, settings, food types
 ```
 
 ## Local development
 
+Copy `.env.example` to `.env` in the project folder and fill in at least
+`COHERE_API_KEY`. Then:
+
 ```bash
-# Terminal 1 — backend
+# Terminal 1: backend
 cd backend
 pip install -r requirements.txt
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uvicorn main:app --reload --port 8000 --env-file ../.env
 
-# Terminal 2 — frontend
+# Terminal 2: frontend
 cd frontend
 npm install
 npm run dev
 ```
 
-Open the Vite dev URL. `/translate/*` (including the `/translate/realtime`
-WebSocket) is proxied to FastAPI on :8000 — see `vite.config.js`.
+Open the Vite dev URL. `/translate/*` (including the WebSocket) is
+proxied to the backend on port 8000; see `vite.config.js`.
 
-Set `COHERE_API_KEY` in your environment (or a `.env` file) before starting
-the backend.
+Data is written to `/app/data` by default, which on Windows is
+`C:\app\data`.
 
 ## Production (NAS)
 
 See [DEPLOY.md](DEPLOY.md). In short: one `docker-compose.yml`, settings in
-`.env`, and `./deploy.sh` to update. HTTPS is required (microphone and app
-install), via Caddy on the LAN and/or Tailscale from anywhere.
+`.env`, `./deploy.sh` to update and `./restore.sh` to restore a backup.
+HTTPS is required (for the microphone and app install), through Caddy on
+the home network and/or Tailscale from anywhere.
 
-## Installing as a mobile app
+## Installing on a phone
 
-Open the HTTPS URL on your phone. Android/Chrome shows a real "Install app"
-button (via `beforeinstallprompt`); iOS/Safari needs the manual Share → Add
-to Home Screen flow, since iOS never fires an automatic install prompt.
+Open the HTTPS address on the phone. Android/Chrome shows an "Install app"
+button. On iOS, use Share › Add to Home Screen, as Safari never offers to
+install.
 
-## Key behaviors worth knowing
+## Private data
 
-- **Realtime interpretation** re-translates a long utterance every 10
-  seconds while the speaker is still going, replacing the previous result
-  rather than appending — a real pause closes the turn for good.
-- **Translation memory** reuses exact or near-identical (≥92% similarity)
-  past translations, scoped by language pair *and* setting, before calling
-  Cohere again.
-- **Glossary** (`scripts/manage_glossary.py`) lets you force specific terms
-  to a fixed translation, scoped to a language pair and/or a custom
-  setting — bypasses translation memory in both directions so a rule
-  change always takes effect immediately.
-- **Word alignment** (`scripts/align_corpus.py`) is a manual, offline
-  analysis step over the accumulated corpus — not triggered automatically,
-  and not meaningful until you have real volume (a few hundred+ pairs per
-  language pair).
-- **Similar examples**: under the settings in `EXAMPLE_CONTEXTS` (default
-  `wmd`), the most similar past translations (imported story pairs and your
-  own verified ones) are shown to the AI as reference for terminology and
-  style, even when they're too different to reuse directly.
-- **Conversation mode**: split screen for two people, one mic each; turns
-  are translated with the fast path and read aloud.
-- **Under every translation**: tap a word for its meaning (glossary terms
-  are underlined), Listen, pronunciation (Korean romanization, pinyin),
-  back-translation check, save to the phrasebook (offline, on the device).
-  A Formal / Casual switch sets the register.
-- **Documents**: Word, PowerPoint, Excel, PDF and text files translated by
-  DeepL with the layout kept.
-- **Glossary screen**: add, edit and remove private and public glossary
-  words from the phone (book icon on the home screen), behind `ADMIN_PIN`.
-  Tap a word in a translation to add it.
-- **Share to the app**: the installed app appears in Android's share sheet.
-- **History**: text translations and realtime sessions (with actual
-  recorded audio, replayable and shareable) each have their own page,
-  reachable via the history icon in each view's header.
-
-For everything else — why each of these exists, what was tried, what was
-explicitly *not* built and why — see `INTEGRATION_NOTES.md`.
+The glossaries, story pairs and everything in `data/` stay on the server
+and are never committed to this repository.
