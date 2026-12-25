@@ -176,20 +176,25 @@ export function useImageTranslate() {
     scannedMenuCount.value = 0
   }
 
-  function dishKey(dish) {
+  // `option` is one entry of dish.price_options: each size is its own line
+  // in the order. An order line passed back in keeps the key it was given.
+  function dishKey(dish, option = null) {
+    if (dish.key) return dish.key
+    if (option) return `${dish.original_name}|${option.price}|${option.label}`
     // original_name + price rather than just the name: the same dish
     // name could legitimately appear at two different prices across two
     // different scanned menus (a lunch set vs. an à la carte item, say).
     return `${dish.original_name}|${dish.price}`
   }
 
-  function cartQuantityFor(dish) {
-    const item = cart.value.find((i) => i.key === dishKey(dish))
+  function cartQuantityFor(dish, option = null) {
+    const key = dishKey(dish, option)
+    const item = cart.value.find((i) => i.key === key)
     return item ? item.quantity : 0
   }
 
-  function addToCart(dish) {
-    const key = dishKey(dish)
+  function addToCart(dish, option = null) {
+    const key = dishKey(dish, option)
     const existing = cart.value.find((i) => i.key === key)
     if (existing) {
       existing.quantity++
@@ -198,17 +203,21 @@ export function useImageTranslate() {
         key,
         original_name: dish.original_name,
         translated_name: dish.translated_name,
-        price: dish.price,
+        // null: the dish has no sizes. '' : it has, but the menu doesn't
+        // name this one.
+        size_label: option ? option.label : null,
+        translated_size_label: option ? option.translated_label : null,
+        price: option ? option.price : dish.price,
         currency: dish.currency,
-        amount: dish.amount ?? null,
+        amount: (option ? option.amount : dish.amount) ?? null,
         currency_code: dish.currency_code ?? null,
         quantity: 1,
       })
     }
   }
 
-  function removeFromCart(dish) {
-    const key = dishKey(dish)
+  function removeFromCart(dish, option = null) {
+    const key = dishKey(dish, option)
     const idx = cart.value.findIndex((i) => i.key === key)
     if (idx === -1) return
     if (cart.value[idx].quantity > 1) {

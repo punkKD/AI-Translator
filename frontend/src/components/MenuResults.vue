@@ -205,6 +205,18 @@ function quantityLabel(quantity) {
   return /^\d+$/.test(quantity) ? `× ${quantity}` : quantity
 }
 
+function isOrdered(dish) {
+  const options = dish.price_options?.length ? dish.price_options : [null]
+  return options.some((option) => props.img.cartQuantityFor(dish, option) > 0)
+}
+
+// The size part of an order line. A size the menu doesn't name is told
+// apart by its price.
+function sizeSuffix(item, label) {
+  if (item.size_label == null) return ''
+  return ` (${label || priceLabel(item)})`
+}
+
 const anySetInfo = computed(() => props.img.dishes.value.some((d) => setLabel(d) || askIfSet(d)))
 
 function homePrice(item, quantity = 1) {
@@ -252,8 +264,8 @@ const cartTotals = computed(() => {
 // The order, big and in the menu's own language, for the staff.
 function showOrderToStaff() {
   // Non-breaking spaces keep "× 2" on the same line as its dish.
-  const lines = props.img.cart.value.map((i) => `${i.original_name} × ${i.quantity}`)
-  const mine = props.img.cart.value.map((i) => `${i.translated_name} × ${i.quantity}`)
+  const lines = props.img.cart.value.map((i) => `${i.original_name}${sizeSuffix(i, i.size_label)} × ${i.quantity}`)
+  const mine = props.img.cart.value.map((i) => `${i.translated_name}${sizeSuffix(i, i.translated_size_label)} × ${i.quantity}`)
   showText(lines.join('\n'), props.img.detectedLang.value, mine.join(' · '))
 }
 
@@ -324,7 +336,7 @@ function showOrderToStaff() {
       <h3 class="section-title">{{ sec.title }}</h3>
 
       <ul class="dish-list">
-        <li v-for="(dish, i) in sec.dishes" :key="`${dish.original_name}-${i}`" class="dish" :class="{ ordered: img.cartQuantityFor(dish) > 0 }">
+        <li v-for="(dish, i) in sec.dishes" :key="`${dish.original_name}-${i}`" class="dish" :class="{ ordered: isOrdered(dish) }">
           <div class="thumb">
             <img v-if="dish.photo_url" :src="dish.photo_url" :alt="dish.translated_name" />
             <span v-else :title="foodTypeInfo(dish.food_type, img.targetLang.value).label">{{ foodTypeInfo(dish.food_type, img.targetLang.value).emoji }}</span>
@@ -363,25 +375,6 @@ function showOrderToStaff() {
                 <button @click="dish.set_answer = 'unsure'">Not sure</button>
               </div>
             </div>
-
-            <template v-if="dish.price_options?.length">
-              <ul class="sizes" aria-label="Sizes and prices">
-                <li v-for="(option, k) in dish.price_options" :key="k">
-                  <span class="size-name">
-                    <template v-if="option.label">
-                      {{ option.translated_label || option.label }}
-                      <span v-if="option.translated_label && option.translated_label !== option.label" class="printed">{{ option.label }}</span>
-                    </template>
-                    <template v-else>Size not stated</template>
-                  </span>
-                  <span class="size-price">
-                    <span class="price">{{ priceLabel(sizePrice(dish, option)) }}</span>
-                    <span v-if="homePrice(sizePrice(dish, option))" class="price-home">{{ homePrice(sizePrice(dish, option)) }}</span>
-                  </span>
-                </li>
-              </ul>
-              <p class="size-note">+ adds the first price. Tell the staff which size you want.</p>
-            </template>
           </div>
 
           <div v-if="!dish.price_options?.length" class="dish-side">
@@ -389,7 +382,7 @@ function showOrderToStaff() {
             <p v-if="homePrice(dish)" class="price-home">{{ homePrice(dish) }}</p>
           </div>
 
-          <div class="dish-act">
+          <div v-if="!dish.price_options?.length" class="dish-act">
             <button
               v-if="img.cartQuantityFor(dish) === 0"
               class="add-btn"
@@ -404,6 +397,36 @@ function showOrderToStaff() {
               <button @click="img.addToCart(dish)" aria-label="Add one more">+</button>
             </div>
           </div>
+
+          <!-- Several sizes: each has its own price and add button -->
+          <ul v-else class="sizes" aria-label="Sizes and prices">
+            <li v-for="(option, k) in dish.price_options" :key="k">
+              <span class="size-name">
+                <template v-if="option.label">
+                  {{ option.translated_label || option.label }}
+                  <span v-if="option.translated_label && option.translated_label !== option.label" class="printed">{{ option.label }}</span>
+                </template>
+                <template v-else>Size not stated</template>
+              </span>
+              <span class="size-price">
+                <span class="price">{{ priceLabel(sizePrice(dish, option)) }}</span>
+                <span v-if="homePrice(sizePrice(dish, option))" class="price-home">{{ homePrice(sizePrice(dish, option)) }}</span>
+              </span>
+              <button
+                v-if="img.cartQuantityFor(dish, option) === 0"
+                class="size-add"
+                @click="img.addToCart(dish, option)"
+                :aria-label="`Add ${dish.translated_name}${sizeSuffix({ ...sizePrice(dish, option), size_label: option.label }, option.translated_label)} to order`"
+              >
+                <span class="add-btn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg></span>
+              </button>
+              <div v-else class="qty-stepper">
+                <button @click="img.removeFromCart(dish, option)" aria-label="Remove one">−</button>
+                <span>{{ img.cartQuantityFor(dish, option) }}</span>
+                <button @click="img.addToCart(dish, option)" aria-label="Add one more">+</button>
+              </div>
+            </li>
+          </ul>
         </li>
       </ul>
     </section>
@@ -437,8 +460,8 @@ function showOrderToStaff() {
           <ul class="cart-list">
             <li v-for="item in img.cart.value" :key="item.key" class="cart-item">
               <div class="cart-item-text">
-                <p class="cart-item-primary">{{ item.translated_name }}</p>
-                <p class="cart-item-secondary">{{ item.original_name }}</p>
+                <p class="cart-item-primary">{{ item.translated_name }}{{ sizeSuffix(item, item.translated_size_label) }}</p>
+                <p class="cart-item-secondary">{{ item.original_name }}{{ sizeSuffix(item, item.size_label) }}</p>
               </div>
               <div class="cart-item-right">
                 <span class="cart-item-price">{{ priceLabel(item, item.quantity) }}</span>
@@ -637,6 +660,7 @@ function showOrderToStaff() {
 
 .dish {
   display: flex;
+  flex-wrap: wrap; /* sizes take a full row of their own */
   gap: 12px;
   padding: 12px 0;
   border-bottom: 1px solid var(--border);
@@ -737,8 +761,7 @@ function showOrderToStaff() {
   cursor: pointer;
 }
 
-.set-note,
-.size-note {
+.set-note {
   font-size: 12px;
   color: var(--text-muted);
   margin: 0;
@@ -798,32 +821,56 @@ function showOrderToStaff() {
 }
 
 .sizes {
+  flex: 1 0 100%;
   list-style: none;
-  margin: 8px 0 4px;
+  margin: 0;
   padding: 0;
 }
 
 .sizes li {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
-  padding: 5px 0;
+  min-height: 52px;
+  padding: 3px 0;
   border-top: 1px solid var(--border);
   font-size: 13.5px;
 }
 
 .size-name {
+  flex: 1;
   min-width: 0;
+}
+
+.size-add {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.sizes .qty-stepper {
+  flex-direction: row;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.sizes .qty-stepper button {
+  width: 44px;
+  height: 44px;
 }
 
 .size-price {
   flex-shrink: 0;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: baseline;
-  gap: 0 6px;
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .dietary-tag {

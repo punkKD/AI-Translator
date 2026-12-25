@@ -10,6 +10,8 @@ date (or a version) and start a new empty one.
 - Scanned menus show which dishes are sets, what they include, and every
   size with its price, only where the menu prints them. When a set word such
   as 定食 is printed but it isn't clear, the app asks whether it's a set.
+- Dishes with several sizes: add the size you want to the order. The size
+  shows in the order and on the screen for the staff.
 - First automated tests: `pip install -r backend/requirements-dev.txt`, then
   `cd backend && python -m pytest`.
 
