@@ -14,3 +14,7 @@ backend/scripts/data/
 **/*.jsonl
 **/*.zip
 **/*.tar
+# Tests stay out of the production image.
+backend/tests/
+backend/requirements-dev.txt
+**/.pytest_cache

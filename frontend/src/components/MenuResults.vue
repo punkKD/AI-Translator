@@ -180,6 +180,33 @@ function priceLabel(item, quantity = 1) {
   return quantity === 1 ? `${item.currency || ''}${item.price}` : `${item.currency || ''}${(parseFloat(item.price) * quantity).toFixed(2)}`
 }
 
+// One printed size of a dish, in the shape priceLabel()/homePrice() take.
+function sizePrice(dish, option) {
+  return { price: option.price, amount: option.amount, currency: dish.currency, currency_code: dish.currency_code }
+}
+
+// --- Sets. Only what the menu prints, or what the user answered; the two
+// are labelled differently. set_answer lives on the dish, in memory only. ---
+function setLabel(dish) {
+  if (dish.is_set === true) return 'Set'
+  if (dish.is_set === false) return 'Not a set'
+  return { yes: 'Set (your answer)', no: 'Not a set (your answer)', unsure: 'Set: not stated' }[dish.set_answer] || ''
+}
+
+function askIfSet(dish) {
+  return dish.is_set == null && !dish.set_answer && Boolean(dish.set_words?.length || dish.set_items?.length)
+}
+
+function isSet(dish) {
+  return dish.is_set === true || dish.set_answer === 'yes'
+}
+
+function quantityLabel(quantity) {
+  return /^\d+$/.test(quantity) ? `× ${quantity}` : quantity
+}
+
+const anySetInfo = computed(() => props.img.dishes.value.some((d) => setLabel(d) || askIfSet(d)))
+
 function homePrice(item, quantity = 1) {
   const home = props.img.homeCurrency.value
   const rate = rates.value[item.currency_code]
@@ -289,6 +316,8 @@ function showOrderToStaff() {
       text="Diet and allergy tags are AI guesses from the menu text. If you have an allergy, ask the staff."
     />
 
+    <p v-if="anySetInfo" class="set-note">No set label means the menu doesn’t say.</p>
+
     <p v-if="noResults" class="no-results">No dishes match “{{ searchQuery }}”.</p>
 
     <section v-for="sec in sections" :key="sec.id" :ref="(el) => setSectionRef(sec.id, el)" class="dish-section">
@@ -308,10 +337,54 @@ function showOrderToStaff() {
             </p>
             <p class="dish-original"><TappableText :text="dish.original_name" :lang="img.detectedLang.value || 'auto'" inline /></p>
             <p v-if="dish.description" class="dish-description"><TappableText :text="dish.description" :lang="img.detectedLang.value || 'auto'" inline /></p>
-            <span v-if="dish.dietary_tag" class="dietary-tag">{{ dish.dietary_tag }}</span>
+            <div v-if="setLabel(dish) || dish.dietary_tag" class="dish-tags">
+              <span v-if="setLabel(dish)" class="set-tag" :class="{ on: isSet(dish) }">{{ setLabel(dish) }}</span>
+              <button v-if="dish.set_answer" class="set-change" @click="dish.set_answer = ''">Change</button>
+              <span v-if="dish.dietary_tag" class="dietary-tag">{{ dish.dietary_tag }}</span>
+            </div>
+
+            <div v-if="dish.set_items?.length" class="set-includes">
+              <span class="set-includes-label">Includes</span>
+              <ul>
+                <li v-for="(item, k) in dish.set_items" :key="k">
+                  {{ item.translated_name }}
+                  <TappableText v-if="item.original_name !== item.translated_name" class="printed" :text="item.original_name" :lang="img.detectedLang.value || 'auto'" inline />
+                  {{ quantityLabel(item.quantity) }}
+                </li>
+              </ul>
+            </div>
+            <p v-else-if="isSet(dish)" class="set-includes-label">Includes: not stated</p>
+
+            <div v-if="askIfSet(dish)" class="set-ask" role="group" :aria-label="`Is ${dish.translated_name} a set meal?`">
+              <p>Is this a set meal<template v-if="dish.set_words?.length"> ({{ dish.set_words.join(', ') }})</template>?</p>
+              <div class="set-ask-row">
+                <button @click="dish.set_answer = 'yes'">Yes</button>
+                <button @click="dish.set_answer = 'no'">No</button>
+                <button @click="dish.set_answer = 'unsure'">Not sure</button>
+              </div>
+            </div>
+
+            <template v-if="dish.price_options?.length">
+              <ul class="sizes" aria-label="Sizes and prices">
+                <li v-for="(option, k) in dish.price_options" :key="k">
+                  <span class="size-name">
+                    <template v-if="option.label">
+                      {{ option.translated_label || option.label }}
+                      <span v-if="option.translated_label && option.translated_label !== option.label" class="printed">{{ option.label }}</span>
+                    </template>
+                    <template v-else>Size not stated</template>
+                  </span>
+                  <span class="size-price">
+                    <span class="price">{{ priceLabel(sizePrice(dish, option)) }}</span>
+                    <span v-if="homePrice(sizePrice(dish, option))" class="price-home">{{ homePrice(sizePrice(dish, option)) }}</span>
+                  </span>
+                </li>
+              </ul>
+              <p class="size-note">+ adds the first price. Tell the staff which size you want.</p>
+            </template>
           </div>
 
-          <div class="dish-side">
+          <div v-if="!dish.price_options?.length" class="dish-side">
             <p v-if="priceLabel(dish)" class="price">{{ priceLabel(dish) }}</p>
             <p v-if="homePrice(dish)" class="price-home">{{ homePrice(dish) }}</p>
           </div>
@@ -631,9 +704,130 @@ function showOrderToStaff() {
   overflow: hidden;
 }
 
+.dish-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.set-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.set-tag.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.set-change {
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.set-note,
+.size-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.set-includes {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.set-includes ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.set-includes-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin: 6px 0 0;
+}
+
+.printed {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.set-ask {
+  margin-top: 8px;
+}
+
+.set-ask p {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+.set-ask-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.set-ask-row button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sizes {
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+}
+
+.sizes li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+}
+
+.size-name {
+  min-width: 0;
+}
+
+.size-price {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0 6px;
+}
+
 .dietary-tag {
   display: inline-block;
-  margin-top: 6px;
   font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;

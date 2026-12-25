@@ -258,7 +258,8 @@ export function useImageTranslate() {
 
   /**
    * Entry point views should call instead of translateImage() directly.
-   * Tries region detection first; only shows the picker when it actually
+   * Menu scans go straight to the full analysis. Everything else tries
+   * region detection first; only shows the picker when it actually
    * found more than one distinct block of text worth choosing between.
    */
   async function detectAndScan(original) {
@@ -270,6 +271,13 @@ export function useImageTranslate() {
     const imageBase64 = await fileToBase64(file)
     pendingFile.value = file
     pendingImageBase64.value = imageBase64
+
+    // A menu needs the whole photo: picking blocks separates dishes from
+    // their prices and set contents.
+    if (imageTypeHint.value === 'menu') {
+      await translateImage(file, imageBase64)
+      return
+    }
 
     try {
       const res = await fetch('/detect-regions', {

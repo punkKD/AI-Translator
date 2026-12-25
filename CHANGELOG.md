@@ -6,7 +6,17 @@ date (or a version) and start a new empty one.
 
 ## Unreleased
 
+### Added
+- Scanned menus show which dishes are sets, what they include, and every
+  size with its price, only where the menu prints them. When a set word such
+  as 定食 is printed but it isn't clear, the app asks whether it's a set.
+- First automated tests: `pip install -r backend/requirements-dev.txt`, then
+  `cd backend && python -m pytest`.
+
 ### Changed
+- Scanning with **Menu** selected goes straight to the dish list with prices
+  and ordering, instead of asking which text blocks to translate. **Auto**
+  still offers the block picker.
 - Private material is kept out of the public code: imported translation
   pairs are now called reference pairs (`scripts/import_reference_pairs.py`), the
   private setting name is read only from `.env` (`EXAMPLE_CONTEXTS`, no

@@ -178,6 +178,19 @@ class ImageTranslateRequest(BaseModel):
     device_id: Optional[str] = None
 
 
+class SetItem(BaseModel):
+    original_name: str
+    translated_name: str  # same as original_name when it couldn't be translated
+    quantity: str = ""  # as printed; "" = not stated
+
+
+class PriceOption(BaseModel):
+    label: str = ""  # size or portion as printed; "" = not stated
+    translated_label: str = ""
+    price: str
+    amount: Optional[float] = None  # in the dish's currency_code
+
+
 class DishResult(BaseModel):
     original_name: str
     translated_name: str
@@ -214,6 +227,14 @@ class DishResult(BaseModel):
     # "try again" cue on just this one dish rather than presenting a
     # failed translation as if it succeeded.
     translation_failed: bool = False
+    # Only what the menu prints. is_set None = the menu doesn't say. With
+    # several sizes, price/amount above hold the first printed one.
+    is_set: Optional[bool] = None
+    set_items: list[SetItem] = []
+    # Set words printed with this dish ("定食"): with is_set None, the app
+    # shows them when asking the user.
+    set_words: list[str] = []
+    price_options: list[PriceOption] = []
 
 
 class PlaceResult(BaseModel):
@@ -466,12 +487,31 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
                 if cached is None and name not in glossary_dishes
             ]
 
+            # Set contents and size labels share the dish names' batch call.
+            # Kept apart from names_needing_translation so they get no photo
+            # lookup and never enter the dish archive as dishes.
+            extra_translations: dict[str, str] = {}
+            extras_needing_translation: list[str] = []
+            for text in dict.fromkeys(
+                [item["name"] for d in valid_dishes for item in d.get("set_items", [])]
+                + [option["label"] for d in valid_dishes for option in d.get("price_options", [])]
+            ):
+                if not text or (text.isascii() and len(text) <= 3):
+                    continue  # "S", "L", "500": nothing to translate
+                forced = glossary_exact_match(text, source_lang, req.target_lang, req.context)
+                cached = None if forced else get_cached_dish(text, source_lang, req.target_lang)
+                if forced or cached:
+                    extra_translations[text] = forced or cached["translated_name"]
+                elif text not in names_needing_translation:
+                    extras_needing_translation.append(text)
+
             batch_translations: dict[str, str] = {}
             batch_translation_failed = False
-            if names_needing_translation:
+            if names_needing_translation or extras_needing_translation:
                 try:
                     batch_translations = translate_dishes_batch(
-                        names_needing_translation, source_lang, req.target_lang, req.context
+                        names_needing_translation + extras_needing_translation,
+                        source_lang, req.target_lang, req.context,
                     )
                 except Exception:
                     # The batch call itself failed outright (e.g. even
@@ -481,6 +521,9 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
                     # scan. Each still gets its own translation_failed
                     # flag below so the frontend can show the warning cue.
                     batch_translation_failed = True
+
+            def translate_extra(text: str) -> str:
+                return extra_translations.get(text) or batch_translations.get(text) or text
 
             # Photo lookups are independent network calls (up to 5s each);
             # run them in parallel instead of one after another, which
@@ -500,6 +543,12 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
                 course = normalize_course(dish.get("section", ""), dish_text=f"{original_name} {dish.get('description', '')}")
                 dietary_tags = extract_dietary_tags(original_name, dish.get("description", ""))
                 food_type = classify_food_type(original_name, dish.get("description", ""))
+                set_items = dish.get("set_items", [])
+                # Set contents count as diet clues for this menu only, so
+                # these tags are shown but not cached with the dish.
+                shown_tags = extract_dietary_tags(
+                    original_name, dish.get("description", ""), *(item["name"] for item in set_items)
+                )
 
                 cached = cached_lookups[original_name]
                 if original_name in glossary_dishes:
@@ -548,9 +597,22 @@ def translate_image(req: ImageTranslateRequest) -> ImageTranslateResponse:
                     section=dish.get("section", ""),
                     course=course,
                     food_type=food_type,
-                    dietary_tag=dietary_tags[0] if dietary_tags else "",
+                    dietary_tag=shown_tags[0] if shown_tags else "",
                     photo_url=photo_url,
                     translation_failed=translation_failed,
+                    is_set=dish.get("is_set"),
+                    set_words=dish.get("set_words", []),
+                    set_items=[
+                        SetItem(original_name=item["name"], translated_name=translate_extra(item["name"]), quantity=item["quantity"])
+                        for item in set_items
+                    ],
+                    price_options=[
+                        PriceOption(
+                            label=option["label"], translated_label=translate_extra(option["label"]),
+                            price=option["price"], amount=enrichment.parse_price(option["price"]),
+                        )
+                        for option in dish.get("price_options", [])
+                    ],
                 ))
 
             summary_source = "; ".join(d.original_name for d in dishes_out)
