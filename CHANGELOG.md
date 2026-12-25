@@ -6,6 +6,8 @@ date (or a version) and start a new empty one.
 
 ## Unreleased
 
+## 2026-12-25
+
 ### Added
 - Scanned menus show which dishes are sets, what they include, and every
   size with its price, only where the menu prints them. When a set word such
